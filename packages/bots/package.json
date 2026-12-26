@@ -1,0 +1,23 @@
+{
+  "name": "@ramino/bots",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@ramino/engine": "*",
+    "@ramino/shared": "*"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "generate": "tsx src/generateRoster.ts",
+    "sim": "tsx src/simulate.ts 10000",
+    "sim:ci": "tsx src/simulate.ts 1000"
+  }
+}
