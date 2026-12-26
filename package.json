@@ -1,0 +1,40 @@
+{
+  "name": "ramino-pokerato",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Ramino Pokerato — PWA ottimizzata per iPhone e Mac con 8 aperture di poker, regola Compro, 300 bot adattivi e multiplayer autoritativo.",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "build": "npm run build --workspace=@ramino/shared && npm run build --workspace=@ramino/engine && npm run build --workspace=@ramino/bots && npm run build --workspace=@ramino/server && npm run build --workspace=@ramino/web",
+    "dev": "npm run dev --workspace=@ramino/web",
+    "dev:server": "npm run dev --workspace=@ramino/server",
+    "lint": "eslint .",
+    "test": "vitest run --coverage",
+    "test:watch": "vitest",
+    "sim": "npm run sim --workspace=@ramino/bots",
+    "sim:ci": "npm run sim:ci --workspace=@ramino/bots",
+    "bots:generate": "npm run generate --workspace=@ramino/bots",
+    "e2e": "playwright test",
+    "typecheck": "tsc -b packages/shared packages/engine packages/bots apps/server && npm run typecheck --workspace=@ramino/web"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.22.0",
+    "@playwright/test": "^1.51.1",
+    "@types/node": "^22.13.10",
+    "@vitest/coverage-v8": "^3.0.9",
+    "eslint": "^9.22.0",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "globals": "^16.0.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "typescript-eslint": "^8.26.1",
+    "vitest": "^3.0.9"
+  }
+}
