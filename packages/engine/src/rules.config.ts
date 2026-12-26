@@ -28,7 +28,7 @@ export const DEFAULT_RULES: RulesConfig = {
   pairRequiresHonor: true,
   twoPairRequiresOneHonor: true,
   setsRequireDistinctSuits: true,
-  pairsRequireDistinctSuits: false,
+  pairsRequireDistinctSuits: true,
   straight5RequiresSameSuit: false,
   straight5Length: 5,
   straight5Scala40Points: false,
@@ -100,6 +100,8 @@ export function normalizeRules(partial?: Partial<RulesConfig>): RulesConfig {
         ? partial.handContracts.slice()
         : DEFAULT_RULES.handContracts.slice()
   };
+  // Old saved presets allowed two identical cards from different decks.
+  merged.pairsRequireDistinctSuits = true;
   merged.totalHands = merged.handContracts.length;
   merged.maxPlayers = Math.min(4, Math.max(2, Math.floor(merged.maxPlayers)));
   merged.buyPenaltyCards = merged.buyPenaltyCards === 2 ? 2 : 1;

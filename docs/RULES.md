@@ -12,10 +12,10 @@ Una partita completa dura **8 mani** (oppure **4 mani** in modalità Partita Vel
 
 | Mano | Apertura | Dettaglio (Default) |
 |---|---|---|
-| 1 | **Coppia** | 2 carte dello stesso valore (figure `J, Q, K` o Assi `A`) |
-| 2 | **Doppia Coppia** | 2 coppie distinte (almeno una di figure o Assi) |
+| 1 | **Coppia** | 2 carte dello stesso valore e di semi diversi (figure `J, Q, K` o Assi `A`) |
+| 2 | **Doppia Coppia** | 2 coppie distinte con semi diversi in ciascuna (almeno una di figure o Assi) |
 | 3 | **Tris** | 3 carte dello stesso valore e semi diversi |
-| 4 | **Full** | 1 Tris + 1 Coppia (valori distinti) |
+| 4 | **Full** | 1 Tris + 1 Coppia di semi diversi (valori distinti) |
 | 5 | **Scala** | 5 carte consecutive (qualsiasi seme; variante: Scala 40 da 40 punti o scala di 4) |
 | 6 | **Poker** | 4 carte dello stesso valore e semi tutti diversi |
 | 7 | **Scala Colore** | 5 carte consecutive dello stesso seme (**senza Jolly**) |

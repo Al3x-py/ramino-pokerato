@@ -10,3 +10,7 @@ playwright-report/
 .DS_Store
 *.log
 *.tsbuildinfo
+
+apps/apple/engine.js
+xcuserdata/
+apps/apple/Game/

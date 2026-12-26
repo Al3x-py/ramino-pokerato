@@ -28,7 +28,9 @@ export function CardView({
   draggable = false,
   onDragStart,
   onDragOver,
-  onDrop
+  onDrop,
+  staticFace = false,
+  cardId
 }: {
   card: PlayingCard;
   selected?: boolean;
@@ -41,6 +43,8 @@ export function CardView({
   draggable?: boolean;
   onDragStart?: (e: React.DragEvent) => void;
   onDragOver?: (e: React.DragEvent) => void;
+  staticFace?: boolean;
+  cardId?: string;
   onDrop?: (e: React.DragEvent) => void;
 }) {
   const rankText = card.isJoker ? '★' : card.rank ? RANK_LABELS[card.rank] : '?';
@@ -50,13 +54,15 @@ export function CardView({
     ? 'Jolly'
     : `${rankText} di ${card.suit === 'H' ? 'Cuori' : card.suit === 'D' ? 'Quadri' : card.suit === 'C' ? 'Fiori' : 'Picche'}`;
 
+  const Face = staticFace ? 'span' : 'button';
   return (
-    <button
-      type="button"
+    <Face
+      data-card-id={cardId}
+      type={staticFace ? undefined : 'button'}
       className={`playing-card ${small ? 'small' : ''} ${meld ? 'meld-card' : ''} ${card.isJoker ? 'joker' : ''} ${selected ? 'selected' : ''} ${tutorHighlight ? 'tutor-highlight' : ''}`}
       style={{ color }}
       aria-label={label}
-      aria-pressed={selected}
+      aria-pressed={staticFace ? undefined : selected}
       onClick={onClick}
       draggable={draggable}
       onDragStart={onDragStart}
@@ -77,7 +83,7 @@ export function CardView({
       {coachBadge && !small && (
         <span className="coach-card-badge" aria-hidden="true">★</span>
       )}
-    </button>
+    </Face>
   );
 }
 

@@ -13,6 +13,9 @@
   },
   "scripts": {
     "build": "npm run build --workspace=@ramino/shared && npm run build --workspace=@ramino/engine && npm run build --workspace=@ramino/bots && npm run build --workspace=@ramino/server && npm run build --workspace=@ramino/web",
+    "apple:engine": "npm run build -w @ramino/shared && npm run build -w @ramino/engine && npm run build -w @ramino/bots && esbuild apps/apple/bridge.js --bundle --format=iife --global-name=Ramino --target=safari16 --outfile=apps/apple/engine.js",
+    "apple:prepare": "npm run apple:engine && npm run build -w @ramino/web && node apps/apple/bundle.mjs",
+    "apple:test": "node apps/apple/smoke.mjs",
     "dev": "npm run dev --workspace=@ramino/web",
     "dev:server": "npm run dev --workspace=@ramino/server",
     "lint": "eslint .",

@@ -58,6 +58,29 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    const boot = document.getElementById('boot');
+    const id = window.setTimeout(() => boot?.remove(), Math.max(0, 1150 - performance.now()));
+    return () => window.clearTimeout(id);
+  }, []);
+
+  useEffect(() => {
+    if (!st.pendingMatch) return;
+    const id = window.setTimeout(st.dealMatch, 3200);
+    return () => window.clearTimeout(id);
+  }, [st.pendingMatch, st.dealMatch]);
+
+  if (st.pendingMatch) return (
+    <main className="deal felt-surface" role="status">
+      <small>ROYAL MONTE CARLO</small>
+      <div className="deal-cards" aria-hidden="true"><i /><i /><i /></div>
+      <h1>Prepariamo il tavolo</h1>
+      <span>{st.pendingMatch.quick ? 4 : (st.pendingMatch.customRules ?? st.customRules).totalHands} mani · {st.selectedBotIds.length + 1} giocatori</span>
+      <progress aria-label="Distribuzione delle carte" />
+      <button className="btn btn-ghost" onClick={() => useGameStore.setState({ pendingMatch: null })}>Annulla</button>
+    </main>
+  );
+
   if (st.screen === 'TABLE') {
     return (
       <>

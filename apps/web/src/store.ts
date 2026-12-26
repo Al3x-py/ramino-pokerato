@@ -35,7 +35,6 @@ import {
   BOT_ROSTER,
   chooseBotAction,
   computeEloDeltas,
-  getBotBanterLine,
   getBotById,
   selectOpponents,
   type BotContext
@@ -43,13 +42,12 @@ import {
 import type { CardBackStyle } from './components/CardView';
 import { haptic, playTone } from './audio';
 
+type MatchOptions = { quick?: boolean; playerCount?: number; customRules?: RulesConfig; ranked?: boolean };
 export type ScreenMode = 'LOBBY' | 'TABLE' | 'ONLINE' | 'TOURNAMENT' | 'BOTS' | 'RULES' | 'STATS' | 'TUTORIAL';
 export type GamePace = 'REALISTIC' | 'RELAXED' | 'FAST';
 
 export interface BotActivity {
   playerId: string;
-  statusText: string;
-  bubbleText?: string;
   startedAt?: number;
   durationMs?: number;
 }
@@ -157,7 +155,9 @@ interface AppState {
   saveCustomRules: (rules: RulesConfig, saveAsPreset?: boolean) => void;
   refreshAdaptiveOpponents: (count?: number) => void;
   toggleBotOpponent: (botId: string) => void;
-  startOfflineMatch: (opts: { quick?: boolean; playerCount?: number; customRules?: RulesConfig; ranked?: boolean }) => void;
+  pendingMatch: MatchOptions | null;
+  dealMatch: () => void;
+  startOfflineMatch: (opts: MatchOptions) => void;
   resumeSavedMatch: () => void;
   quitToLobby: () => void;
   dispatchGameAction: (action: SerializedGameAction) => boolean;
@@ -185,7 +185,6 @@ interface AppState {
 
 const botCtxMap = new Map<string, BotContext>();
 let botStepTimer: ReturnType<typeof setTimeout> | null = null;
-let botThoughtInterval: ReturnType<typeof setInterval> | null = null;
 let buyCountdownInterval: ReturnType<typeof setInterval> | null = null;
 let actionNoticeTimer: ReturnType<typeof setTimeout> | null = null;
 let wsClient: WebSocket | null = null;
@@ -293,19 +292,6 @@ function summarizeActionForFeed(
   }
 }
 
-const THINKING_BY_STAGE: Record<'BUY' | 'DRAW' | 'PLAY' | 'POST_OPEN' | 'COMPLEX', string[]> = {
-  BUY: ['guarda bene lo scarto…', 'valuta se comprare…', 'conta gli acquisti rimasti…'],
-  DRAW: ['osserva gli scarti…', 'controlla le sue carte…', 'decide dove pescare…'],
-  PLAY: ['conta i punti in mano…', 'prepara l’apertura…', 'valuta cosa scartare…'],
-  POST_OPEN: ['ha aperto: sceglie lo scarto…', 'controlla cosa scartare…'],
-  COMPLEX: ['valuta se calare o tenere il gioco…', 'ragiona sugli incastri a terra…', 'conta i punti e i rischi…']
-};
-
-function pickThinking(stage: keyof typeof THINKING_BY_STAGE, step = 0): string {
-  const list = THINKING_BY_STAGE[stage];
-  return list[step % list.length]!;
-}
-
 function todayKey(): string {
   return new Date().toISOString().slice(0, 10);
 }
@@ -342,7 +328,6 @@ function getOrCreateBotCtx(profile: BotProfile, seed: string): BotContext {
 
 function clearTimers() {
   if (botStepTimer) { clearTimeout(botStepTimer); botStepTimer = null; }
-  if (botThoughtInterval) { clearInterval(botThoughtInterval); botThoughtInterval = null; }
   if (buyCountdownInterval) { clearInterval(buyCountdownInterval); buyCountdownInterval = null; }
 }
 
@@ -444,7 +429,18 @@ export const useGameStore = create<AppState>()(
         });
       },
 
-      startOfflineMatch: ({ quick = false, playerCount, customRules, ranked = false }) => {
+      pendingMatch: null,
+      startOfflineMatch: (opts) => {
+        const { localGame, pendingMatch } = get();
+        if (pendingMatch) return;
+        if (localGame && localGame.phase !== 'MATCH_END' &&
+            !window.confirm('Hai una partita in corso. Sostituirla con una nuova?')) return;
+        set({ pendingMatch: opts });
+      },
+      dealMatch: () => {
+        const pending = get().pendingMatch;
+        if (!pending) return;
+        const { quick = false, playerCount, customRules, ranked = false } = pending;
         clearTimers();
         const st = get();
         const chosenIds = st.selectedBotIds.slice(0, Math.max(1, (playerCount ?? st.selectedBotIds.length + 1) - 1));
@@ -472,8 +468,11 @@ export const useGameStore = create<AppState>()(
           ]
         });
         const view = getPlayerView(game, 'human');
-        handIntroPending = true;
+        handIntroPending = false;
+        botCtxMap.clear();
         set({
+          pendingMatch: null,
+          turnStartedAt: Date.now(),
           localGame: game,
           handOrder: sortCardsBySuit(view.viewerHand).map((c) => c.id),
           selectedIds: [],
@@ -587,7 +586,7 @@ export const useGameStore = create<AppState>()(
         const prevPhase = game.phase;
         const res = applyAction(game, action);
         if (!res.ok) {
-          playTone('error', st.soundOn);
+          if ('playerId' in action && action.playerId === 'human') playTone('error', st.soundOn);
           if ('playerId' in action && action.playerId === 'human') {
             set((s) => ({ invalidAttempts: s.invalidAttempts + 1 }));
           }
@@ -606,7 +605,6 @@ export const useGameStore = create<AppState>()(
         const actorId = 'playerId' in action ? action.playerId : undefined;
         const actor = actorId ? game.players.find((p) => p.id === actorId) : undefined;
         let nextLastAction = st.lastTableAction;
-        let nextBotBubble: BotActivity | null = null;
         if (actor && actorId) {
           const feed = summarizeActionForFeed(actor.name, action, game);
           if (feed) {
@@ -621,21 +619,6 @@ export const useGameStore = create<AppState>()(
             actionNoticeTimer = setTimeout(() => {
               set({ lastTableAction: null });
             }, 3800);
-          }
-          if (actor.isBot && actor.botProfileId) {
-            const prof = getBotById(actor.botProfileId);
-            if (prof) {
-              if (action.type === 'REQUEST_BUY') {
-                nextBotBubble = { playerId: actor.id, statusText: 'COMPRO!', bubbleText: getBotBanterLine(prof, 'BUY', Date.now()) };
-              } else if (action.type === 'OPEN_HAND') {
-                nextBotBubble = { playerId: actor.id, statusText: 'Aperto!', bubbleText: getBotBanterLine(prof, 'OPEN', Date.now()) };
-              } else if (action.type === 'REPLACE_JOKER') {
-                nextBotBubble = { playerId: actor.id, statusText: 'Jolly!', bubbleText: getBotBanterLine(prof, 'JOKER_SWAP', Date.now()) };
-              } else if (action.type === 'DISCARD' && Math.random() < 0.2) {
-                const lines = ['Tocca a voi!', 'Questa non vi serve…', 'Dai, vediamo.', 'Mossa fatta.'];
-                nextBotBubble = { playerId: actor.id, statusText: 'Scarto', bubbleText: lines[Math.floor(Math.random() * lines.length)]! };
-              }
-            }
           }
         }
 
@@ -667,23 +650,25 @@ export const useGameStore = create<AppState>()(
           nextTurnStartedAt = Date.now();
         }
 
-        if (action.type === 'OPEN_HAND') {
-          playTone('open', st.soundOn);
-          haptic(30, st.hapticsOn);
-          const handContract = game.rules.handContracts[game.handNumber - 1];
-          if (handContract === 'FOUR_OF_A_KIND') st.unlockAchievement('poker_opener');
-          if (handContract === 'STRAIGHT_FLUSH_5') st.unlockAchievement('straight_flush');
-          const usedJoker = action.groups.flat().some((id) => id.startsWith('joker-'));
-          if (!usedJoker) st.unlockAchievement('clean_opener');
-        } else if (action.type === 'REQUEST_BUY') {
-          playTone('buy', st.soundOn);
-          haptic([25, 40, 25], st.hapticsOn);
-          st.setToast('Richiesta COMPRO inviata!');
-        } else if (action.type === 'REPLACE_JOKER') {
-          playTone('open', st.soundOn);
-          st.unlockAchievement('joker_thief');
-        } else {
-          playTone('card', st.soundOn);
+        if (actorId === 'human') {
+          if (action.type === 'OPEN_HAND') {
+            playTone('open', st.soundOn);
+            haptic(30, st.hapticsOn);
+            const handContract = game.rules.handContracts[game.handNumber - 1];
+            if (handContract === 'FOUR_OF_A_KIND') st.unlockAchievement('poker_opener');
+            if (handContract === 'STRAIGHT_FLUSH_5') st.unlockAchievement('straight_flush');
+            const usedJoker = action.groups.flat().some((id) => id.startsWith('joker-'));
+            if (!usedJoker) st.unlockAchievement('clean_opener');
+          } else if (action.type === 'REQUEST_BUY') {
+            playTone('buy', st.soundOn);
+            haptic([25, 40, 25], st.hapticsOn);
+            st.setToast('Richiesta COMPRO inviata!');
+          } else if (action.type === 'REPLACE_JOKER') {
+            playTone('open', st.soundOn);
+            st.unlockAchievement('joker_thief');
+          } else {
+            playTone('card', st.soundOn);
+          }
         }
 
         let updatedStats = st.stats;
@@ -733,7 +718,7 @@ export const useGameStore = create<AppState>()(
         }
 
         if (nextGame.phase === 'MATCH_END' && prevPhase !== 'MATCH_END' && human) {
-          playTone('win', st.soundOn);
+          if (nextGame.winnerId === 'human') playTone('win', st.soundOn);
           const won = nextGame.winnerId === 'human';
           daily.plays += 1;
           updatedStats = {
@@ -792,7 +777,7 @@ export const useGameStore = create<AppState>()(
           botElos,
           replays,
           lastTableAction: nextLastAction,
-          botActivity: nextBotBubble,
+          botActivity: null,
           invalidAttempts: nextInvalidAttempts,
           unopenedTurns: nextUnopenedTurns,
           turnStartedAt: nextTurnStartedAt
@@ -885,15 +870,9 @@ export const useGameStore = create<AppState>()(
             const dec = chooseBotAction(getPlayerView(g, pendingBotBuyer), { ...ctx, rng: { ...ctx.rng } }, { deepThink: true });
             const evalStage: DelayStage = dec.action.type === 'REQUEST_BUY' ? 'BUY_EVAL_SERIOUS' : 'BUY_EVAL_QUICK';
             const delay = computeHumanBotDelayMs(profile, evalStage, st.gamePace);
-            let step = 0;
-            set({ botActivity: { playerId: pendingBotBuyer, statusText: pickThinking('BUY', 0), startedAt: Date.now(), durationMs: delay } });
-            botThoughtInterval = setInterval(() => {
-              step += 1;
-              set((cur) => cur.botActivity?.playerId === pendingBotBuyer ? { botActivity: { ...cur.botActivity, statusText: pickThinking('BUY', step) } } : cur);
-            }, 1400);
+            set({ botActivity: { playerId: pendingBotBuyer, startedAt: Date.now(), durationMs: delay } });
 
             botStepTimer = setTimeout(() => {
-              if (botThoughtInterval) { clearInterval(botThoughtInterval); botThoughtInterval = null; }
               const cur = get().localGame;
               if (!cur || cur.phase !== 'BUY_WINDOW') return;
               ctx.rng = dec.rng;
@@ -935,7 +914,7 @@ export const useGameStore = create<AppState>()(
           const delay = computeHumanBotDelayMs(nextProfile, 'BUY_PRIORITY', st.gamePace);
           set({
             buySecondsLeft: 0,
-            botActivity: nextP ? { playerId: nextP.id, statusText: pickThinking('DRAW', 0), startedAt: Date.now(), durationMs: delay } : null
+            botActivity: nextP ? { playerId: nextP.id, startedAt: Date.now(), durationMs: delay } : null
           });
           botStepTimer = setTimeout(() => {
             const cur = get().localGame;
@@ -974,7 +953,7 @@ export const useGameStore = create<AppState>()(
         if (handIntroPending) {
           handIntroPending = false;
           const introMs = st.gamePace === 'FAST' ? 1000 : 3200;
-          set({ botActivity: { playerId: current.id, statusText: 'guarda le sue carte…', startedAt: Date.now(), durationMs: introMs } });
+          set({ botActivity: { playerId: current.id, startedAt: Date.now(), durationMs: introMs } });
           botStepTimer = setTimeout(() => {
             get().stepBotsIfNeeded();
           }, introMs);
@@ -987,25 +966,18 @@ export const useGameStore = create<AppState>()(
         const dec = chooseBotAction(getPlayerView(g, current.id), { ...ctx, rng: { ...ctx.rng } }, { deepThink: true });
 
         let stage: DelayStage;
-        let thoughtStage: keyof typeof THINKING_BY_STAGE;
         if (g.phase === 'DRAW') {
           stage = complexTurn ? 'DRAW_COMPLEX' : 'DRAW_SIMPLE';
-          thoughtStage = 'DRAW';
         } else if (current.openedThisTurn) {
           stage = 'PLAY_POST_OPEN_DISCARD';
-          thoughtStage = 'POST_OPEN';
         } else if (dec.action.type === 'OPEN_HAND') {
           stage = 'PLAY_OPEN';
-          thoughtStage = 'PLAY';
         } else if (dec.action.type === 'PLAY_MELD' || dec.action.type === 'ATTACH_CARDS' || dec.action.type === 'REPLACE_JOKER') {
           stage = meldsPlayedInCurrentTurn === 0 ? 'PLAY_COMPLEX_FIRST_MELD' : 'PLAY_COMPLEX_EXTRA_MELD';
-          thoughtStage = 'COMPLEX';
         } else if (complexTurn) {
           stage = meldsPlayedInCurrentTurn > 0 ? 'PLAY_COMPLEX_DISCARD_AFTER_MELD' : 'PLAY_COMPLEX_HOLD_DISCARD';
-          thoughtStage = 'COMPLEX';
         } else {
           stage = 'PLAY_SIMPLE_DISCARD';
-          thoughtStage = 'PLAY';
         }
 
         let delay = computeHumanBotDelayMs(profile, stage, st.gamePace);
@@ -1014,22 +986,15 @@ export const useGameStore = create<AppState>()(
           delay = Math.max(Math.round(900 * paceMultiplier(st.gamePace)), delay - Math.round(1200 * paceMultiplier(st.gamePace)));
         }
 
-        let thoughtIdx = 0;
         set({
           botActivity: {
             playerId: current.id,
-            statusText: pickThinking(thoughtStage, 0),
             startedAt: Date.now(),
             durationMs: delay
           }
         });
-        botThoughtInterval = setInterval(() => {
-          thoughtIdx += 1;
-          set((cur) => cur.botActivity?.playerId === current.id ? { botActivity: { ...cur.botActivity, statusText: pickThinking(thoughtStage, thoughtIdx) } } : cur);
-        }, 2600);
 
         botStepTimer = setTimeout(() => {
-          if (botThoughtInterval) { clearInterval(botThoughtInterval); botThoughtInterval = null; }
           const cur = get().localGame;
           if (!cur || cur.phase === 'HAND_END' || cur.phase === 'MATCH_END') return;
           const actP = cur.players[cur.currentTurnIndex]!;
@@ -1138,7 +1103,7 @@ export const useGameStore = create<AppState>()(
           return;
         }
         const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const url = `${proto}//${window.location.host}/ws`;
+        const url = location.protocol === 'ramino:' ? 'wss://ramino-pokerato.netlify.app/ws' : `${proto}//${window.location.host}/ws`;
         try {
           wsClient = new WebSocket(url);
         } catch {
@@ -1255,6 +1220,11 @@ export const useGameStore = create<AppState>()(
     }),
     {
       name: 'ramino-pokerato-store-v1',
+      onRehydrateStorage: () => (state) => {
+        if (!state) return;
+        state.customRules = normalizeRules(state.customRules);
+        if (state.localGame) state.localGame.rules.pairsRequireDistinctSuits = true;
+      },
       partialize: (st) => ({
         playerName: st.playerName,
         offlineElo: st.offlineElo,

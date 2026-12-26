@@ -17,6 +17,15 @@
     <title>Ramino Pokerato — Tavolo Reale</title>
   </head>
   <body>
+    <style>
+      #boot {position:fixed;inset:0;z-index:9999;display:grid;place-content:center;justify-items:center;gap:14px;color:#fae3ad;background:radial-gradient(ellipse at center,#164a38,#031710);font:600 26px Georgia,serif}
+      #boot img {border-radius:24%;box-shadow:0 12px 32px #0006}
+      #boot small {font:600 10px system-ui;letter-spacing:4px}
+      #boot progress,.deal progress {accent-color:#e4bf70;width:145px;height:5px}
+    </style>
+    <div id="boot" role="status"><img width="80" height="80" alt="" src="/assets/pwa-192x192.png">
+      <small>ROYAL MONTE CARLO</small>Ramino Pokerato<progress aria-label="Caricamento"></progress>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

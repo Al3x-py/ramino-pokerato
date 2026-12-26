@@ -291,7 +291,7 @@ export interface ProactiveCoachAlert {
 }
 
 const CONTRACT_ERROR_HINTS: Record<string, string> = {
-  PAIR: 'Mano 1: serve 1 coppia di figure (J, Q, K) o Assi (max 1 Jolly).',
+  PAIR: 'Mano 1: serve 1 coppia di figure (J, Q, K) o Assi di semi diversi (max 1 Jolly).',
   TWO_PAIR: 'Mano 2: servono 2 coppie di valori diversi, almeno una di figure (J, Q, K) o Assi.',
   THREE_OF_A_KIND: 'Mano 3: serve 1 tris (3 carte stesso valore, semi diversi).',
   FULL_HOUSE: 'Mano 4: serve 1 full (1 tris + 1 coppia di valori diversi).',
@@ -435,7 +435,7 @@ export function buildPreTurnCoachTip(view: PlayerGameView): {
         };
       }
       return {
-        statusIt: 'Cerca una coppia di figure (J, Q, K) o Assi per aprire la Mano 1.',
+        statusIt: 'Cerca una coppia di figure (J, Q, K) o Assi di semi diversi per aprire la Mano 1.',
         cardIds: jokers.map((j) => j.id),
         readyToOpen: false
       };

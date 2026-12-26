@@ -7,6 +7,7 @@ const AUTO_HIDE_MS = 6000;
 
 function shouldShowInstallBanner(): boolean {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  if (location.protocol === 'ramino:') return false;
   const isIos = /iPhone|iPad/.test(navigator.userAgent);
   if (!isIos) return false;
 

@@ -4,13 +4,13 @@ export const CONTRACT_LABELS: Record<OpeningContract, { it: string; en: string; 
   PAIR: {
     it: 'Coppia',
     en: 'Pair',
-    descIt: '2 carte uguali di figure (J, Q, K) o Assi',
-    descEn: '2 matching face cards (J, Q, K) or Aces'
+    descIt: 'Due J, Q, K o Assi di pari valore e semi diversi',
+    descEn: '2 matching face cards (J, Q, K) or Aces of different suits'
   },
   TWO_PAIR: {
     it: 'Doppia Coppia',
     en: 'Two Pair',
-    descIt: '2 coppie diverse (almeno una di figure o Assi)',
+    descIt: 'Due coppie di valori diversi, semi distinti in ogni coppia (almeno una di figure o Assi)',
     descEn: '2 distinct pairs (at least one face/Ace)'
   },
   THREE_OF_A_KIND: {

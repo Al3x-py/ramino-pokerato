@@ -32,6 +32,17 @@ function j(id = 'joker-0'): PlayingCard {
   return { id, deck: 0, rank: null, suit: null, isJoker: true };
 }
 
+it('requires different suits across decks for every opening pair', () => {
+  const rules = normalizeRules({ pairsRequireDistinctSuits: false });
+  const pair = [c('a', 13, 'S'), c('b', 13, 'S', 1)];
+  const queens = [c('q1', 12, 'S'), c('q2', 12, 'H')];
+  expect(validateOpeningGroups('PAIR', [pair], rules)).toBeNull();
+  expect(findPossibleOpenings(pair, 'PAIR', rules)).toHaveLength(0);
+  expect(validateOpeningGroups('TWO_PAIR', [pair, queens], rules)).toBeNull();
+  expect(validateOpeningGroups('FULL_HOUSE', [[...queens, c('q3', 12, 'D')], pair], rules)).toBeNull();
+  expect(validateOpeningGroups('PAIR', [queens], rules)).not.toBeNull();
+});
+
 describe('Cards & Deck', () => {
   it('creates exactly 108 unique cards (2 decks + 4 jokers)', () => {
     const deck = createDeck();

@@ -24,11 +24,12 @@ import {
   findPossibleOpenings,
   formatCard,
   handPoints,
+  getPlayerView,
   suggestBestMove,
   type PublicPlayerView
 } from '@ramino/engine';
 import { getBotById } from '@ramino/bots';
-import { getActiveGameView, useGameStore } from '../store';
+import { useGameStore } from '../store';
 import { haptic, playTone } from '../audio';
 import { BotAvatar } from './BotAvatar';
 import { CardBack, CardView, type CardBackStyle } from './CardView';
@@ -79,13 +80,23 @@ function OpponentCardFan({
   );
 }
 
+function TurnClock({ ms, start }: { ms: number; start?: number }) {
+  // Remount for each timed decision. No store updates on animation frames.
+  const [offset] = useState(() => start ? Math.max(0, Date.now() - start) : 0);
+  return (
+    <svg className="turn-clock" viewBox="0 0 40 40" role="img" aria-label="Tempo di gioco">
+      <circle cx="20" cy="20" r="18" stroke="#ffffff30" />
+      <circle cx="20" cy="20" r="18" pathLength="100" strokeDasharray="100"
+        style={{ animationDuration: `${ms}ms`, animationDelay: `-${offset}ms` }} />
+    </svg>
+  );
+}
+
 function OpponentSeat({
   opp,
   position,
   active,
   cardBack,
-  thinking,
-  bubble,
   startedAt,
   durationMs,
   openedLabel,
@@ -95,8 +106,6 @@ function OpponentSeat({
   position: SeatSlot;
   active: boolean;
   cardBack: CardBackStyle;
-  thinking?: string;
-  bubble?: string;
   startedAt?: number;
   durationMs?: number;
   openedLabel: string;
@@ -107,11 +116,13 @@ function OpponentSeat({
     <div className={`oval-seat seat-${position} ${active ? 'active-turn' : ''}`}>
       <div className="seat-card">
         <div className="seat-card-top">
-          <BotAvatar config={bot?.avatar} name={opp.name} size={32} />
+          <div className="clock-avatar">
+            <BotAvatar config={bot?.avatar} name={opp.name} size={30} />
+            {active && durationMs && <TurnClock key={startedAt} ms={durationMs} start={startedAt} />}
+          </div>
           <div className="seat-card-info">
             <span className="seat-name">
               {opp.name.split(' ')[0]}
-              {thinking && <span className="thinking-dots" aria-hidden="true"> •••</span>}
             </span>
             <div className="seat-stats">
               <span className={`badge ${opp.hasOpened ? 'badge-emerald' : 'badge-muted'}`} style={{ fontSize: '0.52rem', padding: '0.06rem 0.26rem' }}>
@@ -122,21 +133,6 @@ function OpponentSeat({
             </div>
           </div>
         </div>
-        {active && <span className="seat-turn-tag">STA GIOCANDO</span>}
-        {active && thinking && durationMs && durationMs > 0 && (
-          <div className="bot-think-bar" aria-hidden="true">
-            <div
-              key={`${opp.id}-${startedAt ?? 0}`}
-              className="bot-think-fill"
-              style={{ animationDuration: `${durationMs}ms` }}
-            />
-          </div>
-        )}
-        {(bubble || thinking) && (
-          <div className={`seat-bubble ${bubble ? 'speech' : ''}`}>
-            {bubble ? `«${bubble}»` : thinking}
-          </div>
-        )}
       </div>
       <OpponentCardFan count={opp.handCount} cardBack={cardBack} position={position} active={active} />
     </div>
@@ -145,9 +141,14 @@ function OpponentSeat({
 
 export function GameTable() {
   const st = useGameStore();
-  const view = getActiveGameView(st);
+  const { localGame, onlineView, isOnlineMatch } = st;
+  const view = useMemo(() => isOnlineMatch ? onlineView : localGame ? getPlayerView(localGame, 'human') : null,
+    [localGame, onlineView, isOnlineMatch]);
   const scoreDialogRef = useRef<HTMLDialogElement>(null);
   const [draggedCardId, setDraggedCardId] = useState<string | null>(null);
+  const finger = useRef<{ id: string; x: number; y: number; preview?: HTMLElement } | null>(null);
+  const suppressClick = useRef(false);
+  useEffect(() => () => { finger.current?.preview?.remove(); }, []);
   const [emoteOpen, setEmoteOpen] = useState(false);
   const [hesitationSec, setHesitationSec] = useState(0);
   const [coachDismissedKey, setCoachDismissedKey] = useState<string | null>(null);
@@ -183,14 +184,14 @@ export function GameTable() {
   useEffect(() => {
     setHesitationSec(0);
     setCoachDismissedKey(null);
-    if (!activeViewerId || activeTurnPlayer !== activeViewerId || (activePhase !== 'DRAW' && activePhase !== 'PLAY')) {
+    if (!st.autoCoachEnabled || st.rankedMode || !activeViewerId || activeTurnPlayer !== activeViewerId || (activePhase !== 'DRAW' && activePhase !== 'PLAY')) {
       return;
     }
     const iv = setInterval(() => {
       setHesitationSec(Math.floor((Date.now() - useGameStore.getState().turnStartedAt) / 1000));
     }, 1000);
     return () => clearInterval(iv);
-  }, [activeTurnPlayer, activePhase, activeHandNum, activeViewerId, activeHandLen]);
+  }, [activeTurnPlayer, activePhase, activeHandNum, activeViewerId, activeHandLen, st.autoCoachEnabled, st.rankedMode]);
 
   const orderedHand = useMemo(() => {
     if (!view) return [];
@@ -227,9 +228,9 @@ export function GameTable() {
   }, [view, lockedAfterOpen]);
 
   const preTurnTip = useMemo(() => {
-    if (!view) return null;
+    if (!view || !st.autoCoachEnabled || st.rankedMode) return null;
     return buildPreTurnCoachTip(view);
-  }, [view]);
+  }, [view, st.autoCoachEnabled, st.rankedMode]);
 
   const proactiveCoach = useMemo(() => {
     if (!view || !st.autoCoachEnabled || st.rankedMode) return null;
@@ -256,10 +257,10 @@ export function GameTable() {
   }, [view, st.rankedMode, st.tutorHint, proactiveCoach, st.autoCoachEnabled, isMyTurn]);
 
   const buyAdvice = useMemo(() => {
-    if (!view || view.phase !== 'BUY_WINDOW' || !view.buyWindow) return null;
+    if (!view || !st.autoCoachEnabled || st.rankedMode || view.phase !== 'BUY_WINDOW' || !view.buyWindow) return null;
     if (!view.buyWindow.eligibleBuyers.includes(view.viewerId)) return null;
     return suggestBestMove(view);
-  }, [view]);
+  }, [view, st.autoCoachEnabled, st.rankedMode]);
 
   // Clockwise spatial seat mapping around the oval casino table
   const seatedOpponents = useMemo(() => {
@@ -354,6 +355,21 @@ export function GameTable() {
   const inPlayStep = isMyTurn && view.phase === 'PLAY';
   const currentTurnName = view.players.find((p) => p.id === view.currentTurnPlayerId)?.name.split(' ')[0] ?? '';
 
+  const finishTouch = (touch?: React.Touch) => {
+    const drag = finger.current;
+    finger.current = null;
+    if (!drag?.preview) return;
+    drag.preview.remove();
+    setDraggedCardId(null);
+    if (!touch) return;
+    const target = document.elementFromPoint(touch.clientX, touch.clientY);
+    const id = target?.closest<HTMLElement>('[data-card-id]')?.dataset.cardId;
+    if (id) st.reorderHand(drag.id, id);
+    else if (target?.closest('.discard-target') && inPlayStep && orderedHand.some(c => c.id === drag.id)) {
+      st.dispatchGameAction({ type: 'DISCARD', playerId: view.viewerId, cardId: drag.id });
+    }
+  };
+
   const handleOpenOrMeld = () => {
     if (!inPlayStep) return;
     if (!view.viewerHasOpened) {
@@ -445,12 +461,7 @@ export function GameTable() {
   const handleDiscard = () => {
     if (!inPlayStep) return;
     if (st.selectedIds.length !== 1) {
-      const nonJoker = orderedHand.find((c) => !c.isJoker) ?? orderedHand[0];
-      if (nonJoker) {
-        st.clearSelection();
-        st.toggleCardSelect(nonJoker.id);
-      }
-      st.setToast('Carta evidenziata: premi di nuovo Scarta (o tocca un’altra carta) per scartare e tenere il resto in mano');
+      st.setToast('Seleziona una sola carta da scartare');
       return;
     }
     st.dispatchGameAction({
@@ -491,6 +502,12 @@ export function GameTable() {
         </div>
 
         <div style={{ display: 'flex', gap: '0.25rem', alignItems: 'center' }}>
+          <button className="btn coach-switch" aria-label="Coach automatico"
+            aria-pressed={st.autoCoachEnabled && !st.rankedMode} disabled={st.rankedMode}
+            onClick={() => {
+              st.dismissTutorHint();
+              st.setPref('autoCoachEnabled', !st.autoCoachEnabled);
+            }}>Coach {st.autoCoachEnabled && !st.rankedMode ? 'ON' : 'OFF'}</button>
           <button
             type="button"
             className="btn btn-ghost pace-btn"
@@ -555,12 +572,10 @@ export function GameTable() {
                 key={opp.id}
                 opp={opp}
                 position={position}
-                active={active}
+                active={st.botActivity ? Boolean(act) : active && !canBuyNow}
                 cardBack={st.cardBack}
-                thinking={act?.statusText}
-                bubble={act?.bubbleText}
                 startedAt={act?.startedAt}
-                durationMs={act?.durationMs}
+                durationMs={act?.durationMs ?? view.rules.turnTimeoutSec * 1000}
                 openedLabel={t.opened ?? 'APERTO'}
                 closedLabel={t.closed ?? 'NON APERTO'}
               />
@@ -571,7 +586,7 @@ export function GameTable() {
         {/* Center Arena: Large Opened Melds Front-and-Center + Compact Tucked Side Piles */}
         <div className="oval-center">
           {/* Live Last Move Action Feed */}
-          {st.lastTableAction && (
+          {st.lastTableAction && !view.players.some(p => p.isBot && p.id === st.lastTableAction?.playerId) && (
             <div className="action-feed-pill" aria-live="polite">
               🎯 {st.lastTableAction.summary}
             </div>
@@ -648,19 +663,22 @@ export function GameTable() {
               </div>
 
               <div className="pile-slot">
-                {view.discardTop ? (
-                  <button
-                    type="button"
-                    className={`pile-btn ${mustDrawNow ? 'pulse-gold' : ''}`}
-                    aria-label={`Pesca dagli scarti ${formatCard(view.discardTop)}`}
-                    disabled={!mustDrawNow}
-                    onClick={() => st.dispatchGameAction({ type: 'DRAW_DISCARD', playerId: view.viewerId })}
-                  >
-                    <CardView card={view.discardTop} small colorblind={st.colorblind} />
-                  </button>
-                ) : (
-                  <div className="discard-empty">Vuoto</div>
-                )}
+                <button type="button"
+                  className={`pile-btn discard-target ${mustDrawNow && view.discardTop ? 'pulse-gold' : ''} ${inPlayStep && (draggedCardId || st.selectedIds.length === 1) ? 'drop-ready' : ''}`}
+                  aria-label={inPlayStep ? 'Scarta la carta selezionata' : 'Pesca dagli scarti'}
+                  disabled={inPlayStep ? !draggedCardId && st.selectedIds.length !== 1 : !mustDrawNow || !view.discardTop}
+                  onClick={() => inPlayStep ? handleDiscard() : st.dispatchGameAction({ type: 'DRAW_DISCARD', playerId: view.viewerId })}
+                  onDragOver={e => { if (inPlayStep && draggedCardId) e.preventDefault(); }}
+                  onDrop={e => {
+                    e.preventDefault();
+                    if (inPlayStep && draggedCardId) st.dispatchGameAction({ type: 'DISCARD', playerId: view.viewerId, cardId: draggedCardId });
+                    setDraggedCardId(null);
+                  }}>
+                  {view.discardTop
+                    ? <CardView key={view.discardTop.id} staticFace card={view.discardTop} small colorblind={st.colorblind} />
+                    : <span className="discard-empty">Vuoto</span>}
+                  {inPlayStep && (draggedCardId || st.selectedIds.length === 1) && <span className="pile-draw-tag">SCARTA</span>}
+                </button>
                 <span className="pile-label">{t.drawDiscard} ({view.discardCount})</span>
               </div>
             </aside>
@@ -723,6 +741,10 @@ export function GameTable() {
         {/* Turn Header + 3-Step Visual Guide + Friendly Coach Bar */}
         <div className="hand-dock-top-row">
           <div className="turn-guide-row">
+            {(isMyTurn || canBuyNow) && !st.botActivity && (
+              <TurnClock key={view.handNumber + ':' + view.phase}
+                ms={canBuyNow ? view.rules.buyWindowMs : view.rules.turnTimeoutSec * 1000} />
+            )}
             <span className={`turn-pill ${isMyTurn ? 'mine' : 'waiting'}`}>
               {isMyTurn ? `🟢 ${t.yourTurn}` : `⏳ ${t.waitingTurn} ${currentTurnName}…`}
             </span>
@@ -829,20 +851,50 @@ export function GameTable() {
         )}
 
         {/* Player Cards Strip */}
-        <div className="hand-scroll">
-          <div className="hand-cards-strip">
+        <div className="hand-scroll" onDragEnd={() => setDraggedCardId(null)}>
+          <div className="hand-cards-strip"
+            onTouchStart={e => {
+              suppressClick.current = false;
+              const id = (e.target as HTMLElement).closest<HTMLElement>('[data-card-id]')?.dataset.cardId;
+              const t = e.touches[0];
+              if (e.touches.length !== 1) return finishTouch();
+              if (id && t) finger.current = { id, x: t.clientX, y: t.clientY };
+            }}
+            onTouchMove={e => {
+              const d = finger.current;
+              const t = e.touches[0];
+              if (!d || !t) return;
+              if (!d.preview) {
+                if (Math.hypot(t.clientX - d.x, t.clientY - d.y) < 10) return;
+                const src = (e.target as HTMLElement).closest<HTMLElement>('[data-card-id]');
+                if (!src) return;
+                suppressClick.current = true;
+                d.preview = src.cloneNode(true) as HTMLElement;
+                d.preview.removeAttribute('data-card-id');
+                d.preview.setAttribute('aria-hidden', 'true');
+                d.preview.tabIndex = -1;
+                d.preview.className = 'playing-card drag-preview';
+                document.body.appendChild(d.preview);
+                setDraggedCardId(d.id);
+              }
+              d.preview.style.left = t.clientX + 'px';
+              d.preview.style.top = t.clientY + 'px';
+            }}
+            onTouchCancel={() => finishTouch()}
+            onTouchEnd={e => finishTouch(e.changedTouches[0])}>
             {orderedHand.map((card) => {
               const isCoachCard = coachCardSet.has(card.id);
               return (
                 <CardView
                   key={card.id}
+                  cardId={card.id}
                   card={card}
                   colorblind={st.colorblind}
                   selected={st.selectedIds.includes(card.id)}
                   tutorHighlight={isCoachCard}
                   coachBadge={isCoachCard && !st.selectedIds.includes(card.id)}
-                  onClick={() => st.toggleCardSelect(card.id)}
-                  draggable
+                  onClick={() => { if (!suppressClick.current) st.toggleCardSelect(card.id); suppressClick.current = false; }}
+                  draggable={!window.matchMedia('(pointer: coarse)').matches}
                   onDragStart={() => setDraggedCardId(card.id)}
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={() => {
@@ -899,7 +951,7 @@ export function GameTable() {
               <button
                 type="button"
                 className="btn btn-danger"
-                disabled={!inPlayStep}
+                disabled={!inPlayStep || st.selectedIds.length !== 1}
                 onClick={handleDiscard}
               >
                 {selectedSingleCard ? `Scarta ${formatCard(selectedSingleCard)}` : 'Scarta'}

@@ -13,7 +13,8 @@ export default tseslint.config(
       'playwright-report/**',
       'test-results/**',
       '**/*.d.ts',
-      'apps/web/public/**'
+      'apps/web/public/**',
+      'apps/apple/engine.js', 'apps/apple/Game/**'
     ]
   },
   js.configs.recommended,

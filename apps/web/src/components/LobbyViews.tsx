@@ -39,14 +39,15 @@ export function HomeLobbyView() {
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
         {/* Hero */}
         <section className="glass-panel hero-card">
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <img className="club-logo" width="65" height="65" alt="" src="/assets/pwa-192x192.png" />
+          <div className="hero-badges" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
             <span className="badge badge-gold">8 Aperture di Poker</span>
             <span className="badge badge-emerald">Regola COMPRO! 7,5s</span>
             <span className="badge badge-muted">Zero Pubblicità • Offline & Online</span>
           </div>
-          <h1 className="hero-title">Il vero Ramino Pokerato per iPhone e Mac.</h1>
+          <h1 className="hero-title">Ramino Pokerato</h1>
           <p className="hero-subtitle">
-            Gioca le 8 mani progressive dalla Coppia alla Chiusura in mano, compra gli scarti al volo e sfida 300 bot unici che si adattano al tuo stile ed ELO.
+            Scegli la durata della partita e siediti al tavolo.
           </p>
           <div className="cta-row">
             <button
@@ -76,7 +77,7 @@ export function HomeLobbyView() {
         <section className="glass-panel" style={{ padding: '1rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem', marginBottom: '0.8rem' }}>
             <div>
-              <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Avversari Adattivi (max 4 al tavolo)</h2>
+              <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Avversari</h2>
               <p style={{ margin: '0.15rem 0 0', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                 Scegli la difficoltà o lasciati abbinare ±150 ELO dal pool di 300 bot
               </p>
@@ -91,7 +92,7 @@ export function HomeLobbyView() {
                 }}
                 className="btn btn-ghost"
               >
-                <option value="ADAPTIVE">Adattiva (Default)</option>
+                <option value="ADAPTIVE">Adattiva</option>
                 <option value="EASY">Facile</option>
                 <option value="NORMAL">Normale</option>
                 <option value="HARD">Difficile</option>
@@ -192,7 +193,7 @@ export function OnlineView() {
   const [chatText, setChatText] = useState('');
 
   const shareUrl = st.online.roomCode
-    ? `${window.location.origin}/?room=${st.online.roomCode}`
+    ? `${location.protocol === 'ramino:' ? 'https://ramino-pokerato.netlify.app' : location.origin}/?room=${st.online.roomCode}`
     : '';
   const whatsappUrl = shareUrl
     ? `https://wa.me/?text=${encodeURIComponent(`Vieni a giocare a Ramino Pokerato! Codice stanza: ${st.online.roomCode} — ${shareUrl}`)}`
@@ -678,7 +679,7 @@ export function StatsAndReplayView() {
 const TUTORIAL_STEPS = [
   {
     title: '1. Le 8 Mani Progressive di Poker',
-    body: 'Ogni partita completa dura 8 mani. Devi aprire esattamente con la combinazione della mano: Coppia (J-Q-K-A) → Doppia Coppia → Tris → Full → Scala → Poker → Scala Colore → Chiusura in mano. Nel turno in cui apri cali solo l’apertura e scarti; dal giro successivo puoi calare altre giocate o legare carte.'
+    body: 'Ogni partita completa dura 8 mani. Devi aprire esattamente con la combinazione della mano: Coppia (J-Q-K-A, semi diversi anche nelle coppie di Doppia Coppia e Full) → Doppia Coppia → Tris → Full → Scala → Poker → Scala Colore → Chiusura in mano. Nel turno in cui apri cali solo l’apertura e scarti; dal giro successivo puoi calare altre giocate o legare carte.'
   },
   {
     title: '2. La Regola "COMPRO!" fuori turno',
