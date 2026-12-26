@@ -23,7 +23,7 @@ export default defineConfig({
         background_color: '#071d15',
         display: 'standalone',
         display_override: ['standalone'],
-        orientation: 'any',
+        orientation: 'landscape',
         lang: 'it',
         scope: '/',
         start_url: '/',
@@ -50,6 +50,7 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,json,webp}'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+        navigateFallbackDenylist: [/^\/api\//, /^\/ws/],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true

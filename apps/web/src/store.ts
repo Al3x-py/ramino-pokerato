@@ -114,6 +114,7 @@ export interface PersonalStats {
 
 export interface OnlineState {
   connected: boolean;
+  connecting?: boolean;
   roomCode: string | null;
   isPrivate: boolean;
   status: 'IDLE' | 'WAITING' | 'PLAYING' | 'FINISHED';
@@ -403,6 +404,7 @@ export const useGameStore = create<AppState>()(
       onlineView: null,
       online: {
         connected: false,
+        connecting: false,
         roomCode: null,
         isPrivate: true,
         status: 'IDLE',
@@ -697,6 +699,13 @@ export const useGameStore = create<AppState>()(
         }
 
         const nextGame = res.state;
+        const clearedEvents = nextGame.events.filter(
+          (e) => e.type === 'POKER_CLEARED' && e.seq > game.eventSeq
+        );
+        if (clearedEvents.length > 0) {
+          const ranks = clearedEvents.map((e) => e.detail).filter(Boolean).join(', ');
+          st.setToast(`✨ Poker${ranks ? ` di ${ranks}` : ''} completato e ritirato dal tavolo!`);
+        }
         const human = nextGame.players.find((p) => p.id === 'human');
         const nextOrder = st.handOrder.filter((id) => human?.hand.some((c) => c.id === id));
         if (human) {
@@ -1194,80 +1203,167 @@ export const useGameStore = create<AppState>()(
         set({ tournament: { ...t, matches: nextMatches } });
       },
 
-      // Online WebSocket Client
+      // Online WebSocket Client with local->prod fallback & auto-reconnect on 1012
       connectOnlineAndSend: (msg) => {
+        const PRODUCTION_WS_URL = 'wss://ramino-pokerato.netlify.app/ws';
+        const resolveCandidates = (): string[] => {
+          const customUrl = import.meta.env.VITE_WS_URL as string | undefined;
+          const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+          const isNative = window.location.protocol === 'file:' || window.location.protocol === 'ramino:';
+          const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+          const list: string[] = [];
+          if (customUrl) list.push(customUrl);
+          if (isNative) {
+            list.push(PRODUCTION_WS_URL);
+          } else if (isLocal) {
+            list.push(`${proto}//${window.location.host}/ws`, PRODUCTION_WS_URL);
+          } else {
+            list.push(`${proto}//${window.location.host}/ws`);
+          }
+          return Array.from(new Set(list));
+        };
+
         const sendNow = (ws: WebSocket) => ws.send(JSON.stringify(msg));
         if (wsClient && wsClient.readyState === WebSocket.OPEN) {
           sendNow(wsClient);
           return;
         }
-        const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const url = location.protocol === 'ramino:' ? 'wss://ramino-pokerato.netlify.app/ws' : `${proto}//${window.location.host}/ws`;
-        try {
-          wsClient = new WebSocket(url);
-        } catch {
-          set((st) => ({ online: { ...st.online, error: 'Server multiplayer offline in questa sessione locale' } }));
-          return;
+        if (wsClient && (wsClient.readyState === WebSocket.CLOSING || wsClient.readyState === WebSocket.CLOSED)) {
+          wsClient = null;
         }
-        wsClient.onopen = () => {
-          set((st) => ({ online: { ...st.online, connected: true, error: null } }));
-          if (wsClient) sendNow(wsClient);
-        };
-        wsClient.onmessage = (ev) => {
+
+        const candidates = resolveCandidates();
+        set((st) => ({ online: { ...st.online, connecting: true, error: null } }));
+
+        const tryConnect = (idx: number) => {
+          const url = candidates[idx];
+          if (!url) {
+            set((st) => ({
+              online: {
+                ...st.online,
+                connected: false,
+                connecting: false,
+                error: 'Impossibile connettersi al server multiplayer. Verifica la connessione internet e riprova.'
+              }
+            }));
+            return;
+          }
+
+          let opened = false;
+          let fallbackTriggered = false;
+          let socket: WebSocket;
           try {
-            const data = JSON.parse(String(ev.data)) as ServerToClientMessage;
-            if (data.type === 'ROOM_STATE') {
-              set((st) => ({
-                online: {
-                  ...st.online,
-                  roomCode: data.roomCode,
-                  isPrivate: data.isPrivate,
-                  status: data.status,
-                  players: data.players,
-                  yourId: data.yourId,
-                  secret: data.secret,
-                  maxPlayers: data.maxPlayers,
-                  error: null
-                }
-              }));
-            } else if (data.type === 'GAME_VIEW') {
-              const view = data.view as PlayerGameView;
-              set((st) => {
-                const order = st.handOrder.filter((id) => view.viewerHand.some((c) => c.id === id));
-                for (const c of view.viewerHand) if (!order.includes(c.id)) order.push(c.id);
-                return {
-                  onlineView: view,
-                  handOrder: order,
-                  groups: st.onlineView?.matchId === view.matchId && st.onlineView.handNumber === view.handNumber
-                    ? retainGroups(st.groups, order) : [],
-                  selectedIds: st.selectedIds.filter(id => order.includes(id)),
-                  isOnlineMatch: true,
-                  screen: 'TABLE',
+            socket = new WebSocket(url);
+          } catch {
+            tryConnect(idx + 1);
+            return;
+          }
+          wsClient = socket;
+
+          const fallback = () => {
+            if (opened || fallbackTriggered) return;
+            fallbackTriggered = true;
+            try {
+              socket.close();
+            } catch {
+              // ignore
+            }
+            if (wsClient === socket) wsClient = null;
+            tryConnect(idx + 1);
+          };
+
+          const timeout = idx < candidates.length - 1 ? window.setTimeout(fallback, 2200) : null;
+
+          socket.onopen = () => {
+            opened = true;
+            if (timeout) clearTimeout(timeout);
+            set((st) => ({ online: { ...st.online, connected: true, connecting: false, error: null } }));
+            if (wsClient === socket) sendNow(socket);
+          };
+
+          socket.onmessage = (ev) => {
+            try {
+              const data = JSON.parse(String(ev.data)) as ServerToClientMessage;
+              if (data.type === 'ROOM_STATE') {
+                set((st) => ({
                   online: {
                     ...st.online,
-                    buyDeadline: data.buyDeadline,
-                    turnDeadline: data.turnDeadline
+                    roomCode: data.roomCode,
+                    isPrivate: data.isPrivate,
+                    status: data.status,
+                    players: data.players,
+                    yourId: data.yourId,
+                    secret: data.secret,
+                    maxPlayers: data.maxPlayers,
+                    error: null
                   }
-                };
-              });
-            } else if (data.type === 'CHAT_EVENT') {
-              set((st) => ({
-                online: { ...st.online, chat: [...st.online.chat.slice(-29), data.message] }
-              }));
-            } else if (data.type === 'ERROR') {
-              set((st) => ({ online: { ...st.online, error: data.message } }));
-              get().setToast(data.message);
+                }));
+              } else if (data.type === 'GAME_VIEW') {
+                const view = data.view as PlayerGameView;
+                set((st) => {
+                  const order = st.handOrder.filter((id) => view.viewerHand.some((c) => c.id === id));
+                  for (const c of view.viewerHand) if (!order.includes(c.id)) order.push(c.id);
+                  return {
+                    onlineView: view,
+                    handOrder: order,
+                    groups: st.onlineView?.matchId === view.matchId && st.onlineView.handNumber === view.handNumber
+                      ? retainGroups(st.groups, order) : [],
+                    selectedIds: st.selectedIds.filter(id => order.includes(id)),
+                    isOnlineMatch: true,
+                    screen: 'TABLE',
+                    online: {
+                      ...st.online,
+                      buyDeadline: data.buyDeadline,
+                      turnDeadline: data.turnDeadline
+                    }
+                  };
+                });
+              } else if (data.type === 'CHAT_EVENT') {
+                set((st) => ({
+                  online: { ...st.online, chat: [...st.online.chat.slice(-29), data.message] }
+                }));
+              } else if (data.type === 'ERROR') {
+                set((st) => ({ online: { ...st.online, error: data.message } }));
+                get().setToast(data.message);
+              }
+            } catch {
+              // ignore malformed
             }
-          } catch {
-            // ignore malformed
-          }
+          };
+
+          socket.onerror = () => {
+            if (!opened) {
+              if (timeout) clearTimeout(timeout);
+              fallback();
+            }
+          };
+
+          socket.onclose = (ev) => {
+            if (timeout) clearTimeout(timeout);
+            if (!opened && !fallbackTriggered) {
+              fallback();
+              return;
+            }
+            if (wsClient === socket) wsClient = null;
+            set((st) => ({ online: { ...st.online, connected: false, connecting: false } }));
+            const cur = get().online;
+            if (ev.code === 1012 && cur.roomCode && cur.secret) {
+              window.setTimeout(() => {
+                const latest = get();
+                if (latest.online.roomCode && latest.online.secret) {
+                  latest.connectOnlineAndSend({
+                    type: 'JOIN_ROOM',
+                    roomCode: latest.online.roomCode,
+                    playerName: latest.playerName,
+                    secret: latest.online.secret
+                  });
+                }
+              }, 350);
+            }
+          };
         };
-        wsClient.onerror = () => {
-          set((st) => ({ online: { ...st.online, connected: false, error: 'Impossibile connettersi al server WebSocket. Avvia npm run dev:server o usa la modalità offline.' } }));
-        };
-        wsClient.onclose = () => {
-          set((st) => ({ online: { ...st.online, connected: false } }));
-        };
+
+        tryConnect(0);
       },
 
       sendOnlineAction: (action) => {
@@ -1305,6 +1401,7 @@ export const useGameStore = create<AppState>()(
           onlineView: null,
           online: {
             connected: false,
+            connecting: false,
             roomCode: null,
             isPrivate: true,
             status: 'IDLE',
@@ -1333,7 +1430,10 @@ export const useGameStore = create<AppState>()(
       onRehydrateStorage: () => (state) => {
         if (!state) return;
         state.customRules = normalizeRules(state.customRules);
-        if (state.localGame) state.localGame.rules.pairsRequireDistinctSuits = true;
+        if (state.localGame) {
+          state.localGame.rules.pairsRequireDistinctSuits = true;
+          if (!state.localGame.clearedMelds) state.localGame.clearedMelds = [];
+        }
       },
       partialize: (st) => ({
         playerName: st.playerName,

@@ -833,6 +833,15 @@ export function GameTable() {
               {moving.length >= 2 && inPlayStep && !lockedAfterOpen && (
                 <div className="drop-caption">{view.viewerHasOpened ? 'Cala' : 'Apri'} · {moving.length} carte</div>
               )}
+              {view.clearedPokersCount > 0 && (
+                <div
+                  className="cleared-pokers-pill"
+                  data-testid="cleared-pokers-pill"
+                  title={(view.clearedMelds ?? []).map((m) => `Poker ${RANK_LABELS[(m.cards[0]?.asRank ?? 2) as Rank]}`).join(', ')}
+                >
+                  {t.clearedPokersBadge ?? 'Poker ritirati'}: {view.clearedPokersCount}
+                </div>
+              )}
               {view.tableMelds.length === 0 ? (
                 <div className="melds-empty-hint">
                   <div className="contract-hint-pill">

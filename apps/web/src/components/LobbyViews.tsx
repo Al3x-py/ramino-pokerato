@@ -202,11 +202,18 @@ export function OnlineView() {
   const [chatText, setChatText] = useState('');
 
   const shareUrl = st.online.roomCode
-    ? `${location.protocol === 'ramino:' ? 'https://ramino-pokerato.netlify.app' : location.origin}/?room=${st.online.roomCode}`
+    ? `${location.protocol === 'ramino:' || location.protocol === 'file:' ? 'https://ramino-pokerato.netlify.app' : location.origin}/?room=${st.online.roomCode}`
     : '';
   const whatsappUrl = shareUrl
     ? `https://wa.me/?text=${encodeURIComponent(`Vieni a giocare a Ramino Pokerato! Codice stanza: ${st.online.roomCode} — ${shareUrl}`)}`
     : '';
+  const copyRoomCode = () => {
+    if (!st.online.roomCode) return;
+    navigator.clipboard?.writeText(shareUrl || st.online.roomCode).then(
+      () => st.setToast(`Link stanza ${st.online.roomCode} copiato!`),
+      () => st.setToast(`Codice stanza: ${st.online.roomCode}`)
+    );
+  };
 
   return (
     <div className="grid-2">
@@ -231,6 +238,7 @@ export function OnlineView() {
           <button
             type="button"
             className="btn btn-gold"
+            disabled={Boolean(st.online.connecting)}
             onClick={() =>
               st.connectOnlineAndSend({
                 type: 'CREATE_ROOM',
@@ -241,11 +249,12 @@ export function OnlineView() {
               })
             }
           >
-            Crea Stanza Privata
+            {st.online.connecting ? 'Connessione...' : 'Crea Stanza Privata'}
           </button>
           <button
             type="button"
             className="btn btn-primary"
+            disabled={Boolean(st.online.connecting)}
             onClick={() =>
               st.connectOnlineAndSend({
                 type: 'QUICK_MATCH',
@@ -296,18 +305,28 @@ export function OnlineView() {
       <section className="glass-panel" style={{ padding: '1.2rem' }}>
         <h3 style={{ margin: '0 0 0.6rem' }}>Stato Stanza</h3>
         {!st.online.roomCode ? (
-          <p style={{ fontSize: '0.86rem', color: 'var(--text-muted)' }}>
-            Nessuna stanza attiva. Crea una stanza privata per invitare amici su WhatsApp, oppure gioca offline in qualsiasi momento contro i 300 bot.
-          </p>
+          <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+            <p style={{ margin: 0 }}>Come creare una stanza privata con gli amici:</p>
+            <ol style={{ margin: 0, paddingLeft: '1.15rem', lineHeight: 1.5 }}>
+              <li>Inserisci il tuo nome e premi <strong>Crea Stanza Privata</strong>.</li>
+              <li>Condividi il <strong>codice a 6 caratteri</strong> o il link WhatsApp con 1–3 amici.</li>
+              <li>Quando siete pronti, avvia la partita solo tra amici oppure riempi i posti vuoti con i bot.</li>
+            </ol>
+          </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.4rem' }}>
               <span className="badge badge-gold" style={{ fontSize: '1rem', padding: '0.35rem 0.75rem' }}>
                 {st.online.roomCode}
               </span>
-              <a className="btn btn-primary" href={whatsappUrl} target="_blank" rel="noreferrer">
-                <Share2 size={15} /> Invita su WhatsApp
-              </a>
+              <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                <button type="button" className="btn btn-ghost" onClick={copyRoomCode}>
+                  Copia link
+                </button>
+                <a className="btn btn-primary" href={whatsappUrl} target="_blank" rel="noreferrer">
+                  <Share2 size={15} /> Invita su WhatsApp
+                </a>
+              </div>
             </div>
             <div>
               {st.online.players.map((p) => (
@@ -318,6 +337,11 @@ export function OnlineView() {
               ))}
             </div>
             <div className="cta-row">
+              {st.online.players.length >= 2 && (
+                <button type="button" className="btn btn-primary" onClick={() => st.startOnlineRoom(false)}>
+                  Avvia solo tra amici ({st.online.players.length})
+                </button>
+              )}
               <button type="button" className="btn btn-gold" onClick={() => st.startOnlineRoom(true)}>
                 Riempi con Bot & Inizia
               </button>

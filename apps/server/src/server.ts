@@ -159,6 +159,18 @@ export function createRaminoServer(): RaminoServerInstance {
     if (room.turnTimer) { clearTimeout(room.turnTimer); room.turnTimer = null; }
   };
 
+  // Lazy cleanup without background setInterval (Netlify Server scale-to-zero compliant)
+  const pruneStaleRooms = () => {
+    const cutoff = Date.now() - 2 * 60 * 60 * 1000;
+    for (const [code, room] of rooms) {
+      const hasHumanConnected = room.seats.some((s) => !s.isBot && s.connected);
+      if (!hasHumanConnected && room.createdAt < cutoff) {
+        clearRoomTimers(room);
+        rooms.delete(code);
+      }
+    }
+  };
+
   const broadcastRoomState = (room: Room) => {
     const players: RoomPlayerSummary[] = room.seats.map((s) => ({
       id: s.id,
@@ -437,8 +449,9 @@ export function createRaminoServer(): RaminoServerInstance {
     const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
 
     if (url.pathname === '/api/health' && req.method === 'GET') {
+      pruneStaleRooms();
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, rooms: rooms.size, bots: BOT_ROSTER.length, version: '1.0.0' }));
+      res.end(JSON.stringify({ ok: true, rooms: rooms.size, bots: BOT_ROSTER.length, version: '1.3.1' }));
       return;
     }
 
@@ -497,6 +510,7 @@ export function createRaminoServer(): RaminoServerInstance {
       }
 
       if (msg.type === 'CREATE_ROOM') {
+        pruneStaleRooms();
         const code = makeRoomCode(new Set(rooms.keys()));
         const seatId = msg.playerId || `p-${randomUUID().slice(0, 8)}`;
         const secret = msg.secret || randomUUID();
@@ -573,6 +587,7 @@ export function createRaminoServer(): RaminoServerInstance {
       }
 
       if (msg.type === 'QUICK_MATCH') {
+        pruneStaleRooms();
         const openRoom = Array.from(rooms.values()).find(
           (r) => !r.isPrivate && r.status === 'WAITING' && r.seats.length < r.maxPlayers
         );

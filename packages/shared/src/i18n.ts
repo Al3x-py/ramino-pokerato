@@ -102,7 +102,9 @@ export const UI_STRINGS: Record<Locale, Record<string, string>> = {
     yourTurn: 'È IL TUO TURNO!',
     waitingTurn: 'Turno di',
     cardsDealt: 'Carte distribuite: guarda bene la tua mano!',
-    buysLabel: 'Acquisti'
+    buysLabel: 'Acquisti',
+    clearedPokersBadge: 'Poker ritirati',
+    pokerClearedNotice: 'Poker completato e ritirato dal tavolo'
   },
   en: {
     appName: 'Ramino Pokerato',
@@ -141,7 +143,9 @@ export const UI_STRINGS: Record<Locale, Record<string, string>> = {
     yourTurn: 'YOUR TURN!',
     waitingTurn: 'Turn:',
     cardsDealt: 'Cards dealt: check your hand!',
-    buysLabel: 'Buys'
+    buysLabel: 'Buys',
+    clearedPokersBadge: 'Cleared Pokers',
+    pokerClearedNotice: 'Poker completed and cleared from table'
   }
 };
 

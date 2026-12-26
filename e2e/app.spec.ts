@@ -336,13 +336,15 @@ function buildTestMelds(count: number): TableMeld[] {
   return melds;
 }
 
-test('dynamic zero-scroll table (3,6,9,12,14 melds + long run), magnification & panoramic across 5 viewports', async ({ page }, info) => {
+test('dynamic zero-scroll table (3,6,9,12,14 melds + long run), magnification & panoramic across 6 viewports', async ({ page }, info) => {
   test.skip(info.project.name !== 'macbook-pro');
+  test.setTimeout(90_000);
   const viewports = [
     { name: '852x393', width: 852, height: 393 },
     { name: '932x430', width: 932, height: 430 },
     { name: '667x375', width: 667, height: 375 },
     { name: '393x852', width: 393, height: 852 },
+    { name: '1180x820', width: 1180, height: 820 },
     { name: '1440x900', width: 1440, height: 900 }
   ];
 
@@ -440,5 +442,72 @@ test('dynamic zero-scroll table (3,6,9,12,14 melds + long run), magnification & 
       await page.screenshot({ path: join(SHOTS_DIR, 'panoramic-852x393.png') });
       await page.getByRole('button', { name: 'Riduci tavolo panoramico' }).click();
     }
+  }
+});
+
+test('shows cleared Pokers pill when natural 4-card Pokers are swept off the table', async ({ page }, info) => {
+  test.skip(info.project.name !== 'macbook-pro');
+  await page.setViewportSize({ width: 852, height: 393 });
+  const game = createGame({
+    seed: 'cleared-poker-ui',
+    players: [
+      { id: 'opp1', name: 'Marco', isBot: true },
+      { id: 'human', name: 'Tu' },
+      { id: 'opp2', name: 'Elisa', isBot: true },
+      { id: 'opp3', name: 'Daniele', isBot: true }
+    ]
+  });
+  game.phase = 'PLAY';
+  game.currentTurnIndex = 1;
+  game.players[1]!.hasOpened = true;
+  game.tableMelds = buildTestMelds(3);
+  game.clearedMelds = [
+    {
+      id: 'cp-1',
+      ownerId: 'opp1',
+      kind: 'SET',
+      handNumber: 1,
+      cards: (['S', 'H', 'D', 'C'] as Suit[]).map((s) => ({
+        card: { id: `pk-${s}`, deck: 0, suit: s, rank: 13 as Rank, isJoker: false },
+        asRank: 13 as Rank,
+        asSuit: s
+      }))
+    }
+  ];
+  await page.addInitScript((state) => {
+    localStorage.setItem('ramino-pokerato-store-v1', JSON.stringify({ state: { localGame: state }, version: 1 }));
+  }, game);
+  await page.goto('/');
+  await page.getByRole('button', { name: /Riprendi Mano/i }).click();
+  await expect(page.getByTestId('cleared-pokers-pill')).toContainText('Poker ritirati: 1');
+});
+
+test('creates and joins a private room via live WebSocket server', async ({ page }, info) => {
+  test.skip(info.project.name !== 'macbook-pro');
+  const { createRaminoServer } = await import('../apps/server/src/server.js');
+  const srv = createRaminoServer();
+  await new Promise<void>((resolve) => srv.server.listen(0, '127.0.0.1', () => resolve()));
+  const addr = srv.server.address();
+  const port = typeof addr === 'object' && addr ? addr.port : 0;
+  try {
+    await page.routeWebSocket('**/ws', async (ws) => {
+      const { WebSocket: NodeWs } = await import('ws');
+      const upstream = new NodeWs(`ws://127.0.0.1:${port}/ws`);
+      upstream.on('message', (d) => ws.send(String(d)));
+      upstream.on('close', () => ws.close());
+      ws.onMessage((msg) => {
+        if (upstream.readyState === NodeWs.OPEN) upstream.send(String(msg));
+        else upstream.once('open', () => upstream.send(String(msg)));
+      });
+      ws.onClose(() => upstream.close());
+    });
+    await page.goto('/');
+    await page.getByRole('button', { name: /^Online$/i }).click();
+    await expect(page.getByText(/Come creare una stanza privata/i)).toBeVisible();
+    await page.getByRole('button', { name: /Crea Stanza Privata/i }).click();
+    await expect(page.getByRole('link', { name: /Invita su WhatsApp/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Copia link/i })).toBeVisible();
+  } finally {
+    srv.shutdown();
   }
 });

@@ -6,6 +6,14 @@ import './ios-native.css';
 import { App } from './App';
 
 if (typeof document !== 'undefined') {
+  const tryLockLandscape = () => {
+    const orient = (window.screen as Screen & { orientation?: { lock?: (o: string) => Promise<void> } }).orientation;
+    orient?.lock?.('landscape')?.catch(() => {});
+  };
+  tryLockLandscape();
+  document.addEventListener('pointerdown', tryLockLandscape, { once: true, passive: true });
+  document.addEventListener('touchstart', tryLockLandscape, { once: true, passive: true });
+
   const preventGesture = (e: Event) => {
     e.preventDefault();
   };
@@ -33,7 +41,7 @@ if (dsn && import.meta.env.PROD) {
   Sentry.init({
     dsn,
     environment: import.meta.env.MODE,
-    release: 'ramino-pokerato@1.3.0',
+    release: 'ramino-pokerato@1.3.1',
     tracesSampleRate: 0.2
   });
 }

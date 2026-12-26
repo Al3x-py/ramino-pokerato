@@ -2,14 +2,18 @@ import { useEffect, useState } from 'react';
 import type { ScreenMode } from '../store';
 
 const INSTALL_DISMISSED_KEY = 'ramino-install-dismissed';
-const PORTRAIT_MOBILE_QUERY = '(orientation: portrait) and (max-width: 500px) and (pointer: coarse)';
+const PORTRAIT_MOBILE_QUERY = '(orientation: portrait) and (max-width: 900px) and (pointer: coarse)';
 const AUTO_HIDE_MS = 6000;
+
+function isIOSDevice(): boolean {
+  const ua = navigator.userAgent;
+  return /iPhone|iPad/.test(ua) || (ua.includes('Macintosh') && navigator.maxTouchPoints > 1);
+}
 
 function shouldShowInstallBanner(): boolean {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
-  if (location.protocol === 'ramino:') return false;
-  const isIos = /iPhone|iPad/.test(navigator.userAgent);
-  if (!isIos) return false;
+  if (location.protocol === 'ramino:' || location.protocol === 'file:') return false;
+  if (!isIOSDevice()) return false;
 
   const isStandalone =
     Boolean((navigator as Navigator & { standalone?: boolean }).standalone) ||
@@ -97,7 +101,7 @@ export function IosHints({ screen }: { screen: ScreenMode }) {
     return (
       <div className="ios-hint-pill" role="status" aria-live="polite">
         <span className="ios-hint-text">
-          📱↻ Ruota l&apos;iPhone in orizzontale per un tavolo più grande
+          📱↻ Ruota iPhone o iPad in orizzontale per il tavolo ottimale
         </span>
         <button
           type="button"

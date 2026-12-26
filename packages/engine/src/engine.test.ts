@@ -400,6 +400,7 @@ describe('Game State Machine, BUY_WINDOW, Joker Swap, Scoring & Anti-Cheat', () 
       hasOpened: true,
       openedThisTurn: false,
       tableMelds: g.tableMelds.map((m) => ({ ...m, cards: m.cards.slice() })),
+      clearedMelds: [],
       discard: g.discard.slice(),
       drewFromDiscard: false,
       pendingJokers: []
@@ -1020,5 +1021,147 @@ describe('Single Match (Partita Singola v1.3)', () => {
       expect(p0Entry.deltaPoints).toBe(-10);
       expect(p1Entry.deltaPoints).toBe(contract === 'HAND_CLOSE' ? 20 : 120);
     }
+  });
+});
+
+describe('Completed natural Poker auto-sweep (v1.3.1)', () => {
+  it('sweeps a 4-card natural Poker on OPEN_HAND, PLAY_MELD, ATTACH_CARDS, and restores on RESET_TURN', () => {
+    const g = createGame({
+      seed: 'poker-sweep-attach',
+      players: [
+        { id: 'p0', name: 'Ale' },
+        { id: 'p1', name: 'Marco', isBot: true }
+      ]
+    });
+    const baseTotal = countTotalCards(g);
+    g.currentTurnIndex = 0;
+    g.phase = 'PLAY';
+    g.players[0]!.hasOpened = true;
+    g.players[0]!.openedThisTurn = false;
+    const tris = validateTableMeld([c('9s', 9, 'S'), c('9h', 9, 'H'), c('9d', 9, 'D')], DEFAULT_RULES)!;
+    const nineC = c('9c', 9, 'C');
+    // Move cards cleanly by replacing p0's hand + putting tris on table so count matches custom setup
+    g.tableMelds = [{ id: 'm-tris', ownerId: 'p1', kind: tris.kind, cards: tris.cards, handNumber: 1 }];
+    g.clearedMelds = [];
+    g.players[0]!.hand = [nineC, c('2s', 2, 'S'), c('3s', 3, 'S')];
+    const customTotal = countTotalCards(g);
+    expect(baseTotal).toBe(108);
+
+    // Save turn snapshot for undo verification
+    g.turnSnapshot = {
+      hand: g.players[0]!.hand.slice(),
+      hasOpened: true,
+      openedThisTurn: false,
+      tableMelds: g.tableMelds.map((m) => ({ ...m, cards: m.cards.map((s) => ({ ...s, card: { ...s.card } })) })),
+      clearedMelds: [],
+      discard: g.discard.slice(),
+      drewFromDiscard: false,
+      pendingJokers: []
+    };
+
+    const attached = applyAction(g, {
+      type: 'ATTACH_CARDS',
+      playerId: 'p0',
+      meldId: 'm-tris',
+      cardIds: ['9c']
+    });
+    expect(attached.ok).toBe(true);
+    expect(attached.state.tableMelds).toHaveLength(0);
+    expect(attached.state.clearedMelds).toHaveLength(1);
+    expect(attached.state.events.some((e) => e.type === 'POKER_CLEARED')).toBe(true);
+    expect(countTotalCards(attached.state)).toBe(customTotal);
+
+    const pv = getPlayerView(attached.state, 'p0');
+    expect(pv.clearedPokersCount).toBe(1);
+    expect(pv.clearedMelds).toHaveLength(1);
+
+    // RESET_TURN restores the Tris back onto tableMelds
+    const undone = applyAction(attached.state, { type: 'RESET_TURN', playerId: 'p0' });
+    expect(undone.ok).toBe(true);
+    expect(undone.state.tableMelds).toHaveLength(1);
+    expect(undone.state.clearedMelds).toHaveLength(0);
+    expect(countTotalCards(undone.state)).toBe(customTotal);
+  });
+
+  it('sweeps natural Poker on PLAY_MELD and OPEN_HAND (FOUR_OF_A_KIND)', () => {
+    const gOpen = createGame({
+      seed: 'poker-sweep-open',
+      rules: createSingleMatchRules('FOUR_OF_A_KIND'),
+      players: [
+        { id: 'p0', name: 'Ale' },
+        { id: 'p1', name: 'Marco', isBot: true }
+      ]
+    });
+    gOpen.currentTurnIndex = 0;
+    gOpen.phase = 'PLAY';
+    gOpen.players[0]!.hand = [c('ks', 13, 'S'), c('kh', 13, 'H'), c('kd', 13, 'D'), c('kc', 13, 'C'), c('2d', 2, 'D')];
+    const openRes = applyAction(gOpen, {
+      type: 'OPEN_HAND',
+      playerId: 'p0',
+      groups: [['ks', 'kh', 'kd', 'kc']]
+    });
+    expect(openRes.ok).toBe(true);
+    expect(openRes.state.tableMelds).toHaveLength(0);
+    expect(openRes.state.clearedMelds).toHaveLength(1);
+
+    const gMeld = createGame({
+      seed: 'poker-sweep-meld',
+      players: [
+        { id: 'p0', name: 'Ale' },
+        { id: 'p1', name: 'Marco', isBot: true }
+      ]
+    });
+    gMeld.currentTurnIndex = 0;
+    gMeld.phase = 'PLAY';
+    gMeld.players[0]!.hasOpened = true;
+    gMeld.players[0]!.hand = [c('qs', 12, 'S'), c('qh', 12, 'H'), c('qd', 12, 'D'), c('qc', 12, 'C'), c('2d', 2, 'D')];
+    const meldRes = applyAction(gMeld, {
+      type: 'PLAY_MELD',
+      playerId: 'p0',
+      cardIds: ['qs', 'qh', 'qd', 'qc']
+    });
+    expect(meldRes.ok).toBe(true);
+    expect(meldRes.state.tableMelds).toHaveLength(0);
+    expect(meldRes.state.clearedMelds).toHaveLength(1);
+  });
+
+  it('keeps a 4-card Poker containing a Joker until REPLACE_JOKER turns it all-natural, then sweeps', () => {
+    const g = createGame({
+      seed: 'poker-joker-swap',
+      players: [
+        { id: 'p0', name: 'Ale' },
+        { id: 'p1', name: 'Marco', isBot: true }
+      ]
+    });
+    g.currentTurnIndex = 0;
+    g.phase = 'PLAY';
+    g.players[0]!.hasOpened = true;
+    const joker = j('joker-9');
+    const club9 = c('9c', 9, 'C');
+    g.players[0]!.hand = [c('9s', 9, 'S'), c('9h', 9, 'H'), c('9d', 9, 'D'), joker, club9, c('4h', 4, 'H')];
+
+    const played = applyAction(g, {
+      type: 'PLAY_MELD',
+      playerId: 'p0',
+      cardIds: ['9s', '9h', '9d', 'joker-9']
+    });
+    expect(played.ok).toBe(true);
+    // Must STAY on table because Joker can still be swapped!
+    expect(played.state.tableMelds).toHaveLength(1);
+    expect(played.state.clearedMelds).toHaveLength(0);
+
+    const meldId = played.state.tableMelds[0]!.id;
+    const swapped = applyAction(played.state, {
+      type: 'REPLACE_JOKER',
+      playerId: 'p0',
+      meldId,
+      jokerCardId: 'joker-9',
+      replacementCardId: '9c'
+    });
+    expect(swapped.ok).toBe(true);
+    // Now all 4 cards are natural -> immediately swept!
+    expect(swapped.state.tableMelds).toHaveLength(0);
+    expect(swapped.state.clearedMelds).toHaveLength(1);
+    expect(swapped.state.players[0]!.hand.some((card) => card.id === 'joker-9')).toBe(true);
   });
 });

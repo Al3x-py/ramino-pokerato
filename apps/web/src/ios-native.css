@@ -254,6 +254,25 @@ html.is-table #root {
   .table-shell .oval-center .melds-empty-sub {display:none}
 }
 
+/* iPad landscape touch optimization (1024x768, 1180x820, 1366x1024) */
+@media (orientation: landscape) and (pointer: coarse) and (min-width: 900px) and (max-width: 1400px) {
+  .kbd-hint { display: none; }
+  .table-shell {
+    padding-top: max(0.35rem, env(safe-area-inset-top, 0px));
+    padding-bottom: max(0.35rem, env(safe-area-inset-bottom, 0px));
+    padding-left: max(0.55rem, env(safe-area-inset-left, 0px));
+    padding-right: max(0.55rem, env(safe-area-inset-right, 0px));
+  }
+  .hand-dock .hand-cards-strip > .playing-card {
+    width: 68px;
+    height: 94px;
+  }
+  .hand-dock .hand-dock-play-bar .btn,
+  .buy-banner .btn {
+    min-height: 40px;
+  }
+}
+
 .hand-dock .hand-scroll {justify-content:flex-start}
 .hand-dock .hand-cards-strip {flex:none;margin-inline:auto}
 @media (orientation:portrait) and (max-width:520px) {

@@ -25,18 +25,34 @@ typealias PlatformGame = NSViewRepresentable
 typealias PlatformGame = UIViewRepresentable
 #endif
 
+#if os(iOS)
+final class LandscapeWebView: WKWebView {
+    private var didRequestLandscape = false
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard !didRequestLandscape, let scene = window?.windowScene else { return }
+        didRequestLandscape = true
+        if #available(iOS 16.0, *) {
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscape))
+        }
+    }
+}
+#endif
+
 struct FullGame: PlatformGame {
     func makeCoordinator() -> GameDialogs { GameDialogs() }
     private func game(_ context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
-        let view = WKWebView(frame: .zero, configuration: config)
-        view.uiDelegate = context.coordinator
         #if os(iOS)
+        let view = LandscapeWebView(frame: .zero, configuration: config)
         view.scrollView.bounces = false
         view.scrollView.contentInsetAdjustmentBehavior = .never
         view.isOpaque = false
         view.backgroundColor = UIColor(red: 0.03, green: 0.11, blue: 0.08, alpha: 1)
+        #else
+        let view = WKWebView(frame: .zero, configuration: config)
         #endif
+        view.uiDelegate = context.coordinator
         if let page = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "Game") {
             view.loadFileURL(page, allowingReadAccessTo: page.deletingLastPathComponent())
         }

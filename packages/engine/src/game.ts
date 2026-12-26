@@ -77,6 +77,7 @@ export interface GameEventLog {
     | 'MELD'
     | 'ATTACH'
     | 'JOKER_SWAP'
+    | 'POKER_CLEARED'
     | 'DISCARD'
     | 'RESHUFFLE'
     | 'HAND_END'
@@ -92,6 +93,7 @@ interface TurnSnapshot {
   hasOpened: boolean;
   openedThisTurn: boolean;
   tableMelds: TableMeld[];
+  clearedMelds: TableMeld[];
   discard: PlayingCard[];
   drewFromDiscard: boolean;
   pendingJokers: string[];
@@ -110,6 +112,7 @@ export interface GameState {
   stock: PlayingCard[];
   discard: PlayingCard[];
   tableMelds: TableMeld[];
+  clearedMelds: TableMeld[];
   buyWindow: BuyWindowState | null;
   drewFromDiscardThisTurn: boolean;
   pendingJokers: string[];
@@ -163,6 +166,8 @@ export interface PlayerGameView {
   discardCount: number;
   recentDiscards: PlayingCard[];
   tableMelds: TableMeld[];
+  clearedMelds: TableMeld[];
+  clearedPokersCount: number;
   buyWindow: BuyWindowState | null;
   drewFromDiscardThisTurn: boolean;
   pendingJokers: string[];
@@ -229,6 +234,7 @@ function cloneState(state: GameState): GameState {
     stock: state.stock.slice(),
     discard: state.discard.slice(),
     tableMelds: cloneMelds(state.tableMelds),
+    clearedMelds: cloneMelds(state.clearedMelds ?? []),
     buyWindow: state.buyWindow
       ? {
           ...state.buyWindow,
@@ -245,6 +251,7 @@ function cloneState(state: GameState): GameState {
           hasOpened: state.turnSnapshot.hasOpened,
           openedThisTurn: state.turnSnapshot.openedThisTurn,
           tableMelds: cloneMelds(state.turnSnapshot.tableMelds),
+          clearedMelds: cloneMelds(state.turnSnapshot.clearedMelds ?? []),
           discard: state.turnSnapshot.discard.slice(),
           drewFromDiscard: state.turnSnapshot.drewFromDiscard,
           pendingJokers: state.turnSnapshot.pendingJokers.slice()
@@ -274,6 +281,7 @@ function pushEvent(
 function dealHand(state: GameState, handNumber: number): void {
   state.handNumber = handNumber;
   state.tableMelds = [];
+  state.clearedMelds = [];
   state.buyWindow = null;
   state.drewFromDiscardThisTurn = false;
   state.pendingJokers = [];
@@ -361,6 +369,7 @@ export function createGame(options: {
     stock: [],
     discard: [],
     tableMelds: [],
+    clearedMelds: [],
     buyWindow: null,
     drewFromDiscardThisTurn: false,
     pendingJokers: [],
@@ -426,10 +435,42 @@ function saveTurnSnapshot(state: GameState, player: PlayerState, drewFromDiscard
     hasOpened: player.hasOpened,
     openedThisTurn: player.openedThisTurn,
     tableMelds: cloneMelds(state.tableMelds),
+    clearedMelds: cloneMelds(state.clearedMelds ?? []),
     discard: state.discard.slice(),
     drewFromDiscard,
     pendingJokers: state.pendingJokers.slice()
   };
+}
+
+/**
+ * A 4-card Poker made solely of natural cards (no Jokers) can neither accept
+ * attachments nor have a Joker swapped. Sweep it off the table to maximize space.
+ */
+function isDeadCompletedPoker(meld: TableMeld): boolean {
+  return (
+    meld.kind === 'SET' &&
+    meld.cards.length >= 4 &&
+    !meld.cards.some((slot) => slot.card.isJoker)
+  );
+}
+
+function sweepCompletedPokers(state: GameState, actorId: string): void {
+  if (!state.clearedMelds) state.clearedMelds = [];
+  const remaining: TableMeld[] = [];
+  for (const meld of state.tableMelds) {
+    if (isDeadCompletedPoker(meld)) {
+      state.clearedMelds.push(meld);
+      pushEvent(state, {
+        type: 'POKER_CLEARED',
+        playerId: actorId,
+        card: meld.cards[0]?.card,
+        detail: String(meld.cards[0]?.asRank ?? '')
+      });
+    } else {
+      remaining.push(meld);
+    }
+  }
+  state.tableMelds = remaining;
 }
 
 function scoreAndEndHand(state: GameState, closerId: string | null, closedInHand: boolean): void {
@@ -724,6 +765,7 @@ export function applyAction(
       currentPlayer.hasOpened = state.turnSnapshot.hasOpened;
       currentPlayer.openedThisTurn = state.turnSnapshot.openedThisTurn;
       state.tableMelds = cloneMelds(state.turnSnapshot.tableMelds);
+      state.clearedMelds = cloneMelds(state.turnSnapshot.clearedMelds ?? []);
       state.discard = state.turnSnapshot.discard.slice();
       state.pendingJokers = state.turnSnapshot.pendingJokers.slice();
       if (state.turnSnapshot.drewFromDiscard) {
@@ -794,6 +836,8 @@ export function applyAction(
         detail: contract
       });
 
+      sweepCompletedPokers(state, currentPlayer.id);
+
       if (currentPlayer.hand.length === 0 && state.rules.allowCloseWithoutDiscard) {
         scoreAndEndHand(state, currentPlayer.id, true);
       }
@@ -841,6 +885,8 @@ export function applyAction(
         detail: vm.kind
       });
 
+      sweepCompletedPokers(state, currentPlayer.id);
+
       if (currentPlayer.hand.length === 0 && state.pendingJokers.length === 0 && state.rules.allowCloseWithoutDiscard) {
         scoreAndEndHand(state, currentPlayer.id, currentPlayer.openedThisTurn);
       }
@@ -887,6 +933,8 @@ export function applyAction(
         card: cards[0]
       });
 
+      sweepCompletedPokers(state, currentPlayer.id);
+
       if (currentPlayer.hand.length === 0 && state.pendingJokers.length === 0 && state.rules.allowCloseWithoutDiscard) {
         scoreAndEndHand(state, currentPlayer.id, currentPlayer.openedThisTurn);
       }
@@ -931,6 +979,8 @@ export function applyAction(
         playerId: currentPlayer.id,
         card: replacement
       });
+
+      sweepCompletedPokers(state, currentPlayer.id);
 
       recordAction();
       return { ok: true, state };
@@ -1019,6 +1069,7 @@ export function countTotalCards(state: GameState): number {
   let total = state.stock.length + state.discard.length;
   for (const p of state.players) total += p.hand.length;
   for (const m of state.tableMelds) total += m.cards.length;
+  for (const m of state.clearedMelds ?? []) total += m.cards.length;
   return total;
 }
 
@@ -1065,6 +1116,8 @@ export function getPlayerView(state: GameState, viewerId: string): PlayerGameVie
     discardCount: state.discard.length,
     recentDiscards: state.discard.slice(-5).reverse(),
     tableMelds: cloneMelds(state.tableMelds),
+    clearedMelds: cloneMelds(state.clearedMelds ?? []),
+    clearedPokersCount: (state.clearedMelds ?? []).length,
     buyWindow: state.buyWindow
       ? {
           ...state.buyWindow,
