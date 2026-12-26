@@ -26,6 +26,8 @@ import {
   handPoints,
   getPlayerView,
   suggestBestMove,
+  validateAttach,
+  validateTableMeld,
   type PublicPlayerView
 } from '@ramino/engine';
 import { getBotById } from '@ramino/bots';
@@ -83,11 +85,24 @@ function OpponentCardFan({
 function TurnClock({ ms, start }: { ms: number; start?: number }) {
   // Remount for each timed decision. No store updates on animation frames.
   const [offset] = useState(() => start ? Math.max(0, Date.now() - start) : 0);
+  const [seconds, setSeconds] = useState(Math.ceil((ms - offset) / 1000));
+  useEffect(() => {
+    const end = Date.now() + ms - offset;
+    let timer: number;
+    function tick() {
+      const remaining = Math.max(0, end - Date.now());
+      setSeconds(Math.ceil(remaining / 1000));
+      if (remaining > 0) timer = window.setTimeout(tick, remaining % 1000 || 1000);
+    }
+    tick();
+    return () => clearTimeout(timer);
+  }, [ms, offset]);
   return (
-    <svg className="turn-clock" viewBox="0 0 40 40" role="img" aria-label="Tempo di gioco">
+    <svg className="turn-clock" viewBox="0 0 40 40" role="img" aria-label={`Tempo di gioco: ${Math.max(0, seconds)} secondi`}>
       <circle cx="20" cy="20" r="18" stroke="#ffffff30" />
       <circle cx="20" cy="20" r="18" pathLength="100" strokeDasharray="100"
         style={{ animationDuration: `${ms}ms`, animationDelay: `-${offset}ms` }} />
+      <text x="20" y="21" transform="rotate(90 20 20)" textAnchor="middle" dominantBaseline="middle">{Math.max(0, seconds)}</text>
     </svg>
   );
 }
@@ -146,8 +161,8 @@ export function GameTable() {
     [localGame, onlineView, isOnlineMatch]);
   const scoreDialogRef = useRef<HTMLDialogElement>(null);
   const [draggedCardId, setDraggedCardId] = useState<string | null>(null);
-  const finger = useRef<{ id: string; x: number; y: number; preview?: HTMLElement } | null>(null);
-  const suppressClick = useRef(false);
+  const finger = useRef<{ id: string; x: number; y: number; scroll?: number; preview?: HTMLElement } | null>(null);
+  const suppressClick = useRef<string | null>(null);
   useEffect(() => () => { finger.current?.preview?.remove(); }, []);
   const [emoteOpen, setEmoteOpen] = useState(false);
   const [hesitationSec, setHesitationSec] = useState(0);
@@ -170,15 +185,19 @@ export function GameTable() {
       setShowTurnSplash(true);
       playTone('turn', st.soundOn);
       haptic([20, 35, 20], st.hapticsOn);
-      const t = setTimeout(() => setShowTurnSplash(false), 1850);
       prevMyTurnRef.current = true;
-      return () => clearTimeout(t);
     }
     if (!canAct) {
       prevMyTurnRef.current = false;
       setShowTurnSplash(false);
     }
   }, [isMyTurn, activePhase, activeViewerId, view?.buyWindow?.nextTurnPlayerId, st.soundOn, st.hapticsOn]);
+
+  useEffect(() => {
+    if (!showTurnSplash) return;
+    const timer = setTimeout(() => setShowTurnSplash(false), 1500);
+    return () => clearTimeout(timer);
+  }, [showTurnSplash]);
 
   // Track hesitation time on human turn for proactive Coach assistance
   useEffect(() => {
@@ -355,6 +374,31 @@ export function GameTable() {
   const inPlayStep = isMyTurn && view.phase === 'PLAY';
   const currentTurnName = view.players.find((p) => p.id === view.currentTurnPlayerId)?.name.split(' ')[0] ?? '';
 
+  const dragIds = (id: string) => st.selectedIds.includes(id)
+    ? st.selectedIds : st.groups.find(group => group.includes(id)) ?? [id];
+  const moving = draggedCardId ? dragIds(draggedCardId) : [];
+  const groupOf = (id?: string) => id ? st.groups.findIndex(g => g.includes(id)) : -1;
+  const canSeparate = st.groups.some(g => g.some(id => st.selectedIds.includes(id)));
+  const discardReady = inPlayStep && (draggedCardId ? moving.length === 1 : st.selectedIds.length === 1);
+
+  const makePreview = (id: string, strip: HTMLElement) => {
+    const ids = dragIds(id);
+    const preview = document.createElement('div');
+    preview.className = 'drag-preview';
+    preview.setAttribute('aria-hidden', 'true');
+    if (ids.length > 1) preview.dataset.count = String(ids.length);
+    for (const card of strip.querySelectorAll<HTMLElement>('[data-card-id]')) {
+      if (!ids.includes(card.dataset.cardId!) || preview.childElementCount >= 6) continue;
+      const copy = card.cloneNode(true) as HTMLElement;
+      copy.removeAttribute('data-card-id');
+      copy.tabIndex = -1;
+      copy.className = 'playing-card';
+      preview.appendChild(copy);
+    }
+    document.body.appendChild(preview);
+    return preview;
+  };
+
   const finishTouch = (touch?: React.Touch) => {
     const drag = finger.current;
     finger.current = null;
@@ -365,67 +409,50 @@ export function GameTable() {
     const target = document.elementFromPoint(touch.clientX, touch.clientY);
     const id = target?.closest<HTMLElement>('[data-card-id]')?.dataset.cardId;
     if (id) st.reorderHand(drag.id, id);
-    else if (target?.closest('.discard-target') && inPlayStep && orderedHand.some(c => c.id === drag.id)) {
+    else if (target?.closest('.melds-showcase')) dropOnTable(drag.id, target);
+    else if (target?.closest('.discard-target') && inPlayStep && dragIds(drag.id).length === 1 && orderedHand.some(c => c.id === drag.id)) {
       st.dispatchGameAction({ type: 'DISCARD', playerId: view.viewerId, cardId: drag.id });
     }
   };
 
-  const handleOpenOrMeld = () => {
-    if (!inPlayStep) return;
+  const playCards = (ids: string[]) => {
+    if (!inPlayStep) return st.setToast('Puoi calare dopo aver pescato, durante il tuo turno');
+    if (lockedAfterOpen) return st.setToast('Hai appena aperto. Ora puoi solo scartare.');
+    const cards = orderedHand.filter(c => ids.includes(c.id));
+    if (cards.length !== ids.length) return;
     if (!view.viewerHasOpened) {
-      if (possibleOpenings.length > 0 && st.selectedIds.length === 0) {
-        st.dispatchGameAction({
-          type: 'OPEN_HAND',
-          playerId: view.viewerId,
-          groups: possibleOpenings[0]!.map((g) => g.map((c) => c.id))
-        });
-        return;
-      }
-      if (st.selectedIds.length === 0) {
-        st.setToast('Seleziona le carte per l’apertura');
-        return;
-      }
-      let groups: string[][] = [st.selectedIds];
-      if ((view.contract === 'TWO_PAIR' && st.selectedIds.length === 4) || (view.contract === 'FULL_HOUSE' && st.selectedIds.length === 5)) {
-        const byRank = new Map<number, string[]>();
-        for (const id of st.selectedIds) {
-          const card = view.viewerHand.find((c) => c.id === id);
-          const rk = card?.rank ?? -1;
-          const arr = byRank.get(rk) ?? [];
-          arr.push(id);
-          byRank.set(rk, arr);
-        }
-        const vals = Array.from(byRank.values());
-        if (vals.length === 2) groups = vals;
-      } else if (view.contract === 'HAND_CLOSE' && possibleOpenings.length > 0) {
-        groups = possibleOpenings[0]!.map((g) => g.map((c) => c.id));
-      }
-      st.dispatchGameAction({ type: 'OPEN_HAND', playerId: view.viewerId, groups });
+      const options = ids.length ? findPossibleOpenings(cards, view.contract, view.rules, 12) : possibleOpenings;
+      const opening = options.find(groups => !ids.length || groups.flat().length === ids.length);
+      if (!opening) return st.setToast(contractMeta.descIt);
+      st.dispatchGameAction({ type: 'OPEN_HAND', playerId: view.viewerId,
+        groups: opening.map(group => group.map(c => c.id)) });
+    } else if (ids.length >= 3) {
+      st.dispatchGameAction({ type: 'PLAY_MELD', playerId: view.viewerId, cardIds: ids });
     } else {
-      if (st.selectedIds.length >= 3) {
-        st.dispatchGameAction({ type: 'PLAY_MELD', playerId: view.viewerId, cardIds: st.selectedIds });
-      } else if (st.selectedIds.length > 0) {
-        const match = possibleAttachments.find((a) => st.selectedIds.includes(a.cardId));
-        if (match) {
-          st.dispatchGameAction({
-            type: 'ATTACH_CARDS',
-            playerId: view.viewerId,
-            meldId: match.meldId,
-            cardIds: [match.cardId]
-          });
-        } else {
-          st.setToast('Seleziona almeno 3 carte per calare o 1 carta compatibile da legare');
-        }
-      }
+      const link = possibleAttachments.find(a => ids.length === 1 && ids.includes(a.cardId));
+      if (!link) return st.setToast('Trascina le carte sulla combinazione a cui vuoi legarle');
+      st.dispatchGameAction({ type: 'ATTACH_CARDS', playerId: view.viewerId, meldId: link.meldId, cardIds: ids });
     }
   };
 
-  const handleMeldClick = (meld: TableMeld) => {
+  const dropOnTable = (id: string, target: Element) => {
+    const ids = dragIds(id);
+    const meldId = target.closest<HTMLElement>('[data-meld-id]')?.dataset.meldId;
+    const meld = view.tableMelds.find(m => m.id === meldId);
+    if (meld && view.viewerHasOpened && inPlayStep && !lockedAfterOpen) {
+      const cards = orderedHand.filter(c => ids.includes(c.id));
+      if (cards.length >= 3 && !validateAttach(meld, cards, view.rules) && validateTableMeld(cards, view.rules)) {
+        playCards(ids);
+      } else handleMeldClick(meld, ids);
+    } else playCards(ids);
+  };
+
+  const handleMeldClick = (meld: TableMeld, ids = st.selectedIds) => {
     if (!inPlayStep || !view.viewerHasOpened) return;
-    if (st.selectedIds.length > 0) {
-      if (st.selectedIds.length === 1) {
+    if (ids.length > 0) {
+      if (ids.length === 1) {
         const swap = possibleSwaps.find(
-          (s) => s.meldId === meld.id && s.replacementCardId === st.selectedIds[0]
+          (s) => s.meldId === meld.id && s.replacementCardId === ids[0]
         );
         if (swap) {
           st.dispatchGameAction({
@@ -442,7 +469,7 @@ export function GameTable() {
         type: 'ATTACH_CARDS',
         playerId: view.viewerId,
         meldId: meld.id,
-        cardIds: st.selectedIds
+        cardIds: ids
       });
     } else {
       const autoSwap = possibleSwaps.find((s) => s.meldId === meld.id);
@@ -594,7 +621,17 @@ export function GameTable() {
 
           <div className="oval-board-grid">
             {/* Prominent Front-and-Center Opened Melds */}
-            <div className="melds-showcase" aria-label="Combinazioni sul tavolo">
+            <div className={`melds-showcase ${moving.length && inPlayStep && !lockedAfterOpen ? 'table-ready' : ''}`}
+              aria-label="Combinazioni sul tavolo"
+              onDragOver={e => { if (draggedCardId) e.preventDefault(); }}
+              onDrop={e => {
+                e.preventDefault();
+                if (draggedCardId) dropOnTable(draggedCardId, e.target as Element);
+                setDraggedCardId(null);
+              }}>
+              {moving.length >= 2 && inPlayStep && !lockedAfterOpen && (
+                <div className="drop-caption">{view.viewerHasOpened ? 'Cala' : 'Apri'} · {moving.length} carte</div>
+              )}
               {view.tableMelds.length === 0 ? (
                 <div className="melds-empty-hint">
                   <div className="contract-hint-pill">
@@ -622,6 +659,7 @@ export function GameTable() {
                   return (
                     <div
                       key={m.id}
+                      data-meld-id={m.id}
                       className={`meld-group ${isAttachTarget ? 'attachable' : ''}`}
                       onClick={() => handleMeldClick(m)}
                       role="button"
@@ -664,20 +702,20 @@ export function GameTable() {
 
               <div className="pile-slot">
                 <button type="button"
-                  className={`pile-btn discard-target ${mustDrawNow && view.discardTop ? 'pulse-gold' : ''} ${inPlayStep && (draggedCardId || st.selectedIds.length === 1) ? 'drop-ready' : ''}`}
+                  className={`pile-btn discard-target ${mustDrawNow && view.discardTop ? 'pulse-gold' : ''} ${discardReady ? 'drop-ready' : ''}`}
                   aria-label={inPlayStep ? 'Scarta la carta selezionata' : 'Pesca dagli scarti'}
-                  disabled={inPlayStep ? !draggedCardId && st.selectedIds.length !== 1 : !mustDrawNow || !view.discardTop}
+                  disabled={inPlayStep ? !discardReady : !mustDrawNow || !view.discardTop}
                   onClick={() => inPlayStep ? handleDiscard() : st.dispatchGameAction({ type: 'DRAW_DISCARD', playerId: view.viewerId })}
-                  onDragOver={e => { if (inPlayStep && draggedCardId) e.preventDefault(); }}
+                  onDragOver={e => { if (discardReady && draggedCardId) e.preventDefault(); }}
                   onDrop={e => {
                     e.preventDefault();
-                    if (inPlayStep && draggedCardId) st.dispatchGameAction({ type: 'DISCARD', playerId: view.viewerId, cardId: draggedCardId });
+                    if (discardReady && draggedCardId) st.dispatchGameAction({ type: 'DISCARD', playerId: view.viewerId, cardId: draggedCardId });
                     setDraggedCardId(null);
                   }}>
                   {view.discardTop
                     ? <CardView key={view.discardTop.id} staticFace card={view.discardTop} small colorblind={st.colorblind} />
                     : <span className="discard-empty">Vuoto</span>}
-                  {inPlayStep && (draggedCardId || st.selectedIds.length === 1) && <span className="pile-draw-tag">SCARTA</span>}
+                  {discardReady && <span className="pile-draw-tag">SCARTA</span>}
                 </button>
                 <span className="pile-label">{t.drawDiscard} ({view.discardCount})</span>
               </div>
@@ -811,6 +849,9 @@ export function GameTable() {
           <span className="badge badge-muted">
             {t.buysLabel}: {viewerPublic.buysUsed}/{viewerPublic.maxBuys}
           </span>
+          <button type="button" className="btn group-action" disabled={st.selectedIds.length < 2}
+            onClick={st.groupSelection}>Raggruppa</button>
+          {canSeparate && <button type="button" className="btn btn-ghost" onClick={st.ungroup}>Separa</button>}
           <button type="button" className="btn btn-ghost" onClick={() => st.sortHand('suit')}>
             <ArrowUpDown size={13} /> Seme <span className="kbd-hint">S</span>
           </button>
@@ -854,7 +895,7 @@ export function GameTable() {
         <div className="hand-scroll" onDragEnd={() => setDraggedCardId(null)}>
           <div className="hand-cards-strip"
             onTouchStart={e => {
-              suppressClick.current = false;
+              suppressClick.current = null;
               const id = (e.target as HTMLElement).closest<HTMLElement>('[data-card-id]')?.dataset.cardId;
               const t = e.touches[0];
               if (e.touches.length !== 1) return finishTouch();
@@ -866,15 +907,16 @@ export function GameTable() {
               if (!d || !t) return;
               if (!d.preview) {
                 if (Math.hypot(t.clientX - d.x, t.clientY - d.y) < 10) return;
-                const src = (e.target as HTMLElement).closest<HTMLElement>('[data-card-id]');
-                if (!src) return;
-                suppressClick.current = true;
-                d.preview = src.cloneNode(true) as HTMLElement;
-                d.preview.removeAttribute('data-card-id');
-                d.preview.setAttribute('aria-hidden', 'true');
-                d.preview.tabIndex = -1;
-                d.preview.className = 'playing-card drag-preview';
-                document.body.appendChild(d.preview);
+                const scroller = e.currentTarget.parentElement!;
+                const dx = t.clientX - d.x;
+                if (d.scroll !== undefined || (scroller.scrollWidth > scroller.clientWidth + 1 && Math.abs(dx) > Math.abs(t.clientY - d.y) * 1.4)) {
+                  d.scroll ??= scroller.scrollLeft;
+                  scroller.scrollLeft = d.scroll - dx;
+                  suppressClick.current = d.id;
+                  return;
+                }
+                suppressClick.current = d.id;
+                d.preview = makePreview(d.id, e.currentTarget);
                 setDraggedCardId(d.id);
               }
               d.preview.style.left = t.clientX + 'px';
@@ -882,20 +924,35 @@ export function GameTable() {
             }}
             onTouchCancel={() => finishTouch()}
             onTouchEnd={e => finishTouch(e.changedTouches[0])}>
-            {orderedHand.map((card) => {
+            {orderedHand.map((card, index) => {
+              const group = groupOf(card.id);
+              const previous = groupOf(orderedHand[index - 1]?.id);
               const isCoachCard = coachCardSet.has(card.id);
               return (
                 <CardView
                   key={card.id}
                   cardId={card.id}
+                  group={group >= 0 ? group % 4 : undefined}
+                  gap={index > 0 && previous !== group}
                   card={card}
                   colorblind={st.colorblind}
                   selected={st.selectedIds.includes(card.id)}
                   tutorHighlight={isCoachCard}
                   coachBadge={isCoachCard && !st.selectedIds.includes(card.id)}
-                  onClick={() => { if (!suppressClick.current) st.toggleCardSelect(card.id); suppressClick.current = false; }}
+                  onClick={() => { if (suppressClick.current !== card.id) st.toggleCardSelect(card.id); suppressClick.current = null; }}
                   draggable={!window.matchMedia('(pointer: coarse)').matches}
-                  onDragStart={() => setDraggedCardId(card.id)}
+                  onDragStart={e => {
+                    e.dataTransfer.setData('text/plain', card.id);
+                    e.dataTransfer.effectAllowed = 'move';
+                    if (dragIds(card.id).length > 1) {
+                      const preview = makePreview(card.id, e.currentTarget.parentElement!);
+                      preview.style.left = e.clientX + 'px';
+                      preview.style.top = e.clientY + 'px';
+                      e.dataTransfer.setDragImage(preview, preview.offsetWidth / 2, 60);
+                      requestAnimationFrame(() => preview.remove());
+                    }
+                    setDraggedCardId(card.id);
+                  }}
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={() => {
                     if (draggedCardId) st.reorderHand(draggedCardId, card.id);
@@ -934,7 +991,7 @@ export function GameTable() {
                 type="button"
                 className={possibleOpenings.length > 0 && !view.viewerHasOpened ? 'btn btn-gold' : 'btn btn-primary'}
                 disabled={!inPlayStep || lockedAfterOpen}
-                onClick={handleOpenOrMeld}
+                onClick={() => playCards(st.selectedIds)}
               >
                 {lockedAfterOpen
                   ? 'Aperto ✓ (cala dal 2° giro)'
@@ -1035,6 +1092,7 @@ export function GameTable() {
           aria-label="Riepilogo mano"
         >
           <div className="glass-panel hand-end-panel" style={{ width: 'min(520px, 100%)', padding: '1.25rem' }}>
+            <div className="summary-label">♛ {contractMeta.it} · Mano {view.handNumber} di {view.totalHands}</div>
             <h2 style={{ margin: '0 0 0.25rem', color: '#fbbf24' }}>
               {view.phase === 'MATCH_END'
                 ? `🏆 Vince ${view.players.find((p) => p.id === view.winnerId)?.name ?? '—'}!`
@@ -1042,7 +1100,7 @@ export function GameTable() {
             </h2>
             <p style={{ margin: '0 0 0.9rem', fontSize: '0.86rem', color: 'var(--text-muted)' }}>
               {view.lastHandSummary.closedInHand
-                ? 'Chiusura IN MANO! I punti degli avversari sono raddoppiati (2×)!'
+                ? `Chiusura in mano di ${view.players.find(p => p.id === view.lastHandSummary?.closerId)?.name ?? '—'} · Punti avversari ×${view.rules.handCloseMultiplier}`
                 : view.lastHandSummary.stalemate
                   ? 'Mazzo esaurito: punteggi calcolati sulle carte rimaste.'
                   : `Ha chiuso ${view.players.find((p) => p.id === view.lastHandSummary?.closerId)?.name ?? ''}.`}
@@ -1063,7 +1121,7 @@ export function GameTable() {
                   .map((e) => (
                     <tr key={e.playerId}>
                       <td><strong>{e.name}</strong></td>
-                      <td>{e.opened ? '✓' : '+50'}</td>
+                      <td>{e.playerId === view.lastHandSummary?.closerId ? 'Chiusura' : e.opened ? 'Sì' : 'No'}</td>
                       <td style={{ color: e.deltaPoints <= 0 ? '#4edea3' : '#fda4af', fontWeight: 700 }}>
                         {e.deltaPoints > 0 ? `+${e.deltaPoints}` : e.deltaPoints}
                       </td>

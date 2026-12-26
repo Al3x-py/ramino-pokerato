@@ -23,6 +23,27 @@ const NAV_ITEMS: Array<{ id: ScreenMode; key: string; fallback: string; icon: Re
   { id: 'STATS', key: 'statsShort', fallback: 'Stats', icon: <BarChart3 size={15} /> }
 ];
 
+function Distribution({ players, size }: { players: number; size: number }) {
+  const seats = players === 2 ? [[0, 1], [0, -1]] :
+    players === 3 ? [[0, 1], [-1, -0.55], [1, -0.55]] :
+      [[0, 1], [-1, 0], [0, -1], [1, 0]];
+  return (
+    <div className="deal-oval" aria-label={`Distribuzione di ${size} carte per giocatore`}>
+      <i className="shoe" />
+      {Array.from({ length: players * size }, (_, i) => {
+        const [x, y] = seats[i % players]!;
+        const n = Math.floor(i / players) - (size - 1) / 2;
+        return <i key={i} className="flying-card" aria-hidden="true" style={{
+          left: `${50 + x! * 35 + (x ? 0 : n * 1.65)}%`,
+          top: `${50 + y! * 34 + (x ? n * 2.4 : 0)}%`,
+          rotate: `${x! * 90 + n * 2}deg`,
+          animationDelay: `${120 + i * 2650 / (players * size)}ms`
+        }} />;
+      })}
+    </div>
+  );
+}
+
 export function App() {
   const st = useGameStore();
   const league = getLeagueForElo(st.offlineElo);
@@ -70,13 +91,14 @@ export function App() {
     return () => window.clearTimeout(id);
   }, [st.pendingMatch, st.dealMatch]);
 
+  const playerCount = Math.min(st.selectedBotIds.length + 1, Math.max(2, st.pendingMatch?.playerCount ?? 4));
   if (st.pendingMatch) return (
     <main className="deal felt-surface" role="status">
       <small>ROYAL MONTE CARLO</small>
-      <div className="deal-cards" aria-hidden="true"><i /><i /><i /></div>
+      <Distribution players={playerCount} size={(st.pendingMatch.customRules ?? st.customRules).handSize} />
       <h1>Prepariamo il tavolo</h1>
-      <span>{st.pendingMatch.quick ? 4 : (st.pendingMatch.customRules ?? st.customRules).totalHands} mani · {st.selectedBotIds.length + 1} giocatori</span>
-      <progress aria-label="Distribuzione delle carte" />
+      <span>{st.pendingMatch.quick ? 4 : (st.pendingMatch.customRules ?? st.customRules).totalHands} mani · {playerCount} giocatori</span>
+      <div className="deal-progress" aria-hidden="true" />
       <button className="btn btn-ghost" onClick={() => useGameStore.setState({ pendingMatch: null })}>Annulla</button>
     </main>
   );

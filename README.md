@@ -48,3 +48,11 @@ Consulta il regolamento completo in [docs/RULES.md](docs/RULES.md), le decisioni
 - `C`: compra la carta durante la finestra `COMPRO!`
 - `Enter`: apri con combinazione pronta o scarta la carta selezionata
 - `Z`: annulla le mosse del turno corrente
+
+## Organizzare la mano e giocare sul tavolo
+
+- Tocca almeno due carte e scegli **Raggruppa**. Puoi preparare più gruppi anche durante il turno degli avversari. I colori e gli spazi distinguono i blocchi.
+- Per sciogliere un gruppo, tocca una carta del blocco e scegli **Separa**. Ordinare per seme o valore mantiene i gruppi uniti.
+- Dopo la pesca trascina al centro un gruppo o le carte selezionate per aprire o calare. Per legare una carta, trascinala sulla combinazione di destinazione. Valgono le stesse regole dei pulsanti.
+- Per scartare una carta del gruppo, selezionala singolarmente e tocca gli scarti. Un gruppo intero non può essere scartato.
+- Quando la mano è più larga dello schermo, scorri in orizzontale. Per portare le carte al tavolo inizia il gesto verso l'alto.

@@ -30,7 +30,7 @@ export function CardView({
   onDragOver,
   onDrop,
   staticFace = false,
-  cardId
+  cardId, group, gap
 }: {
   card: PlayingCard;
   selected?: boolean;
@@ -45,6 +45,8 @@ export function CardView({
   onDragOver?: (e: React.DragEvent) => void;
   staticFace?: boolean;
   cardId?: string;
+  group?: number;
+  gap?: boolean;
   onDrop?: (e: React.DragEvent) => void;
 }) {
   const rankText = card.isJoker ? '★' : card.rank ? RANK_LABELS[card.rank] : '?';
@@ -58,6 +60,8 @@ export function CardView({
   return (
     <Face
       data-card-id={cardId}
+      data-group={group}
+      data-gap={gap || undefined}
       type={staticFace ? undefined : 'button'}
       className={`playing-card ${small ? 'small' : ''} ${meld ? 'meld-card' : ''} ${card.isJoker ? 'joker' : ''} ${selected ? 'selected' : ''} ${tutorHighlight ? 'tutor-highlight' : ''}`}
       style={{ color }}

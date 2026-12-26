@@ -152,17 +152,6 @@ html.is-table #root {
 }
 .deal h1,.hero-card .hero-title {font:600 clamp(26px,4vw,48px)/1.08 Georgia,serif; margin:0}
 .deal small {letter-spacing:4px;color:#edce8f}
-.deal-cards {display:flex;margin:14px 0 6px}
-.deal-cards i {
-  width:52px;height:74px;border-radius:6px;border:2px solid #f7e0ac;
-  background:#10293f url('/assets/card-back-royal.png') center/cover;
-  box-shadow:0 6px 15px #0006;transform-origin:bottom;
-  animation:deal-in .55s both;
-}
-.deal-cards i:first-child {rotate:-17deg;margin-right:-24px}
-.deal-cards i:nth-child(2) {animation-delay:.22s}
-.deal-cards i:last-child {rotate:17deg;margin-left:-24px;animation-delay:.44s}
-@keyframes deal-in {from {translate:70px -24px;opacity:0} to {translate:0;opacity:1}}
 .coach-switch {font-size:12px;min-height:36px;padding:4px 9px;border:1px solid #9aabac70;color:inherit;background:#64748b30}
 .coach-switch[aria-pressed=true] {background:#164b39;border-color:#76d1a5;color:#c5ffe1}
 @media (max-width:767px) {
@@ -236,7 +225,7 @@ html.is-table #root {
 .clock-avatar {position:relative;display:grid;place-items:center;flex:none;width:38px;height:38px}
 .turn-clock {width:32px;height:32px;fill:none;stroke-width:3;stroke-linecap:round;transform:rotate(-90deg);flex:none}
 .clock-avatar .turn-clock {position:absolute;inset:0;width:100%;height:100%}
-.turn-clock circle:last-child {stroke:#5be6bb;animation:turn-count linear forwards}
+.turn-clock circle:last-of-type {stroke:#5be6bb;animation:turn-count linear forwards}
 @keyframes turn-count {
   0% {stroke-dashoffset:0}
   65% {stroke:#5be6bb}
@@ -247,7 +236,10 @@ html.is-table #root {
 .discard-target>.playing-card {pointer-events:none}
 .hand-cards-strip .playing-card {touch-action:pan-x}
 .hand-cards-strip .playing-card.moving {opacity:.5}
-.drag-preview {position:fixed;pointer-events:none;z-index:2000;translate:-50% -80%;rotate:6deg;width:60px;height:84px;box-shadow:0 10px 24px #0007}
+.drag-preview {position:fixed;display:flex;pointer-events:none;z-index:2000;translate:-50% -95%;rotate:4deg;filter:drop-shadow(0 10px 12px #0006)}
+.drag-preview>.playing-card {pointer-events:none;width:56px;height:78px;border:2px solid #ffc96e}
+.drag-preview>.playing-card+.playing-card {margin-left:-30px}
+.drag-preview .card-corner {font-size:14px}
 @media (prefers-reduced-motion:no-preference) {
   .hand-cards-strip>.playing-card {animation:card-arrive .32s ease-out backwards}
   .discard-target>.playing-card {animation:card-arrive .26s ease-out backwards}
@@ -271,4 +263,94 @@ html.is-table #root {
   .hand-dock .hand-cards-strip>.playing-card {width:48px;height:74px;padding:3px}
   .hand-dock .hand-cards-strip>.playing-card+.playing-card {margin-left:-24px}
   .hand-dock .hand-cards-strip .card-corner {font-size:14px}
+}
+
+/* The four hands build up in dealing order. */
+.deal-oval {
+  width:min(80vw, 82dvh, 500px);aspect-ratio:2.05;position:relative;
+  border-radius:50%;border:2px solid #c69f55;
+  background:radial-gradient(ellipse,#19664d,#0b412f);
+  box-shadow:inset 0 0 0 6px #092f24, inset 0 0 0 7px #c69f5566, 0 10px 24px #0004;
+}
+.deal-oval i {
+  position:absolute;left:50%;top:50%;translate:-50% -50%;
+  width:9%;aspect-ratio:.705;border-radius:8%;border:1px solid #f5d490;
+  background:#0b3028 url(/assets/card-back-royal.png) center/cover;
+  box-shadow:0 2px 5px #0006;
+}
+.deal-oval .shoe {box-shadow:0 2px #eee0bf,0 3px #745936,0 5px #efe9d4,0 9px 10px #0007}
+.deal-progress {width:160px;height:3px;background:#ffffff20;border-radius:4px;overflow:hidden}
+.deal-progress:after {content:"";display:block;width:100%;height:100%;background:#dfbf75;transform-origin:left}
+@media (prefers-reduced-motion:no-preference) {
+  .flying-card {animation:deal-flight .33s cubic-bezier(.16,.76,.25,1) backwards}
+  @keyframes deal-flight {from {left:50%;top:50%;rotate:-18deg;opacity:0} 12% {opacity:1}}
+  .deal-progress:after {animation:distribute 3.2s linear both}
+  @keyframes distribute {from {scale:0 1}}
+  .hand-end-panel {animation:score-in .45s ease-out backwards}
+  .hand-end-panel tbody tr {animation:score-in .35s ease-out backwards}
+  .hand-end-panel tr:nth-child(2) {animation-delay:.1s}
+  .hand-end-panel tr:nth-child(3) {animation-delay:.2s}
+  .hand-end-panel tr:nth-child(4) {animation-delay:.3s}
+  @keyframes score-in {from {opacity:0;translate:0 18px}}
+  .meld-group {animation:score-in .25s ease-out}
+}
+@media (max-height:500px) {
+  .deal {gap:7px}
+  .deal-oval {width:min(78dvh, 350px)}
+  .deal h1 {font-size:23px}
+  .deal button {min-height:34px;padding:4px 16px}
+}
+.turn-clock text {font:bold 17px system-ui;fill:white;stroke:none;font-variant-numeric:tabular-nums}
+.turn-clock circle:first-child {fill:#06261ff2}
+.turn-clock circle:last-of-type {animation-name:turn-count}
+.summary-label {font-size:12px;letter-spacing:1.6px;color:#edce8f;margin-bottom:6px;text-transform:uppercase}
+.hand-end-panel tbody tr:first-child {background:#dcb46416}
+.hand-end-panel .score-table th,.hand-end-panel .score-table td {text-align:right}
+.hand-end-panel .score-table :is(td,th):first-child {text-align:left}
+.hand-dock .group-action {background:#07553e;color:#b5ffe1;border:1px solid #70d7ab90}
+.hand-dock .hand-cards-strip>.playing-card[data-group] {
+  --band:#00735d;
+  border-bottom:5px solid var(--band);
+  box-shadow:inset 0 3px var(--band),0 3px 6px #0005;
+}
+.hand-dock .hand-cards-strip>.playing-card[data-group="1"] {--band:#976500}
+.hand-dock .hand-cards-strip>.playing-card[data-group="2"] {--band:#6b46bc}
+.hand-dock .hand-cards-strip>.playing-card[data-group="3"] {--band:#1766af}
+.hand-dock .hand-cards-strip>.playing-card[data-gap] {margin-left:9px}
+.melds-showcase.table-ready {
+  outline:2px dashed #7de6bd;outline-offset:-3px;border-radius:14px;
+  background:#0b573bba;min-height:64px;align-content:flex-start;
+}
+.drop-caption {flex-basis:100%;text-align:center;line-height:30px;color:#ccffe4;font-size:14px;font-weight:800}
+.table-ready .melds-empty-hint {display:none}
+.drag-preview[data-count]::after {
+  content:attr(data-count);position:absolute;right:-12px;top:-12px;
+  background:#0b4435;color:#ffdd93;border:2px solid #ffdd93;border-radius:50%;
+  width:28px;height:28px;display:grid;place-items:center;font-size:15px;font-weight:800;
+}
+@media (orientation:landscape) and (max-height:500px) {
+  .hand-dock .hand-cards-strip:has([data-group])>.playing-card+.playing-card:not([data-gap]) {margin-left:-24px}
+  .hand-dock .hand-dock-status-bar>.badge:first-child {display:none}
+  .hand-dock .hand-dock-status-bar .group-action:not(:disabled) {background:#f4d18a;color:#153329}
+  .hand-dock .hand-dock-status-bar {justify-content:safe center}
+  .hand-dock .hand-cards-strip>.playing-card {touch-action:none}
+  .hand-dock .hand-scroll {padding-bottom:5px}
+  .hand-dock .hand-cards-strip>.playing-card[data-gap] {margin-left:7px}
+  .table-shell .oval-center:has(.table-ready) .action-feed-pill {display:none}
+}
+/* A lifted card must leave the next rank and its touch target exposed. */
+.hand-dock .hand-cards-strip>.playing-card {z-index:0!important}
+.hand-dock .hand-cards-strip>.playing-card.selected {outline:2px solid #6affc3;outline-offset:-2px}
+
+/* Keep both value and suit inside the exposed edge of overlapping cards. */
+.playing-card>.card-corner:first-child {align-self:flex-start;min-width:1.2em;line-height:1.03}
+.hand-cards-strip>.playing-card:has(+.playing-card:not([data-gap])) .card-center-suit {
+  inset:auto auto 7px 4px;font-size:1.1rem;opacity:.72;
+}
+.hand-cards-strip>.playing-card:has(+.playing-card:not([data-gap]))>.card-corner:not(:first-child) {visibility:hidden}
+@media (orientation:landscape) and (max-height:500px) {
+  .table-shell .turn-splash-overlay {align-items:flex-start;padding-top:46px;background:transparent}
+  .table-shell .turn-splash-card {padding:6px 16px}
+  .table-shell .turn-splash-title {font-size:14px}
+  .table-shell .turn-splash-sub {display:none}
 }

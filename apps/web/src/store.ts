@@ -132,6 +132,9 @@ interface AppState {
   // Offline Game State
   localGame: GameState | null;
   handOrder: string[];
+  groups: string[][];
+  groupSelection: () => void;
+  ungroup: () => void;
   selectedIds: string[];
   tutorEnabled: boolean;
   autoCoachEnabled: boolean;
@@ -292,6 +295,10 @@ function summarizeActionForFeed(
   }
 }
 
+function retainGroups(groups: string[][], order: string[]) {
+  return groups.map(g => order.filter(id => g.includes(id))).filter(g => g.length > 1);
+}
+
 function todayKey(): string {
   return new Date().toISOString().slice(0, 10);
 }
@@ -355,6 +362,7 @@ export const useGameStore = create<AppState>()(
 
       localGame: null,
       handOrder: [],
+      groups: [],
       selectedIds: [],
       tutorEnabled: true,
       autoCoachEnabled: true,
@@ -474,6 +482,7 @@ export const useGameStore = create<AppState>()(
           pendingMatch: null,
           turnStartedAt: Date.now(),
           localGame: game,
+          groups: [],
           handOrder: sortCardsBySuit(view.viewerHand).map((c) => c.id),
           selectedIds: [],
           tutorHint: null,
@@ -536,27 +545,47 @@ export const useGameStore = create<AppState>()(
 
       clearSelection: () => set({ selectedIds: [] }),
 
-      reorderHand: (fromId, toId) => {
-        if (fromId === toId) return;
-        set((st) => {
-          const view = getActiveGameView(st);
-          if (!view) return st;
-          const ids = st.handOrder.filter((id) => view.viewerHand.some((c) => c.id === id));
-          for (const c of view.viewerHand) if (!ids.includes(c.id)) ids.push(c.id);
-          const fromIdx = ids.indexOf(fromId);
-          const toIdx = ids.indexOf(toId);
-          if (fromIdx < 0 || toIdx < 0) return st;
-          const [moved] = ids.splice(fromIdx, 1);
-          ids.splice(toIdx, 0, moved!);
-          return { handOrder: ids };
-        });
-      },
+      groupSelection: () => set(st => {
+        const view = getActiveGameView(st);
+        if (!view) return st;
+        const order = st.handOrder.filter(id => view.viewerHand.some(c => c.id === id));
+        for (const card of view.viewerHand) if (!order.includes(card.id)) order.push(card.id);
+        const block = order.filter(id => st.selectedIds.includes(id));
+        if (block.length < 2) return st;
+        const rest = order.filter(id => !block.includes(id));
+        rest.splice(order.indexOf(block[0]!), 0, ...block);
+        return {
+          handOrder: rest, selectedIds: [],
+          groups: [...retainGroups(st.groups, rest.filter(id => !block.includes(id))), block]
+        };
+      }),
+
+      ungroup: () => set(st => ({
+        groups: st.groups.filter(group => !group.some(id => st.selectedIds.includes(id))),
+        selectedIds: []
+      })),
+
+      reorderHand: (fromId, toId) => set(st => {
+        const order = st.handOrder;
+        if (!order.includes(fromId) || !order.includes(toId)) return st;
+        const source = st.groups.find(g => g.includes(fromId)) ?? [fromId];
+        const target = st.groups.find(g => g.includes(toId)) ?? [toId];
+        if (source.includes(toId)) return st;
+        const rest = order.filter(id => !source.includes(id));
+        const forward = order.indexOf(fromId) < order.indexOf(toId);
+        rest.splice(rest.indexOf(target[0]!) + (forward ? target.length : 0), 0, ...source);
+        return { handOrder: rest };
+      }),
 
       sortHand: (by) => {
         const view = getActiveGameView(get());
         if (!view) return;
         const sorted = by === 'rank' ? sortCardsByRank(view.viewerHand) : sortCardsBySuit(view.viewerHand);
-        set({ handOrder: sorted.map((c) => c.id) });
+        const handOrder: string[] = [];
+        for (const c of sorted) {
+          if (!handOrder.includes(c.id)) handOrder.push(...(get().groups.find(g => g.includes(c.id)) ?? [c.id]));
+        }
+        set({ handOrder });
         playTone('card', get().soundOn);
       },
 
@@ -770,7 +799,9 @@ export const useGameStore = create<AppState>()(
         set({
           localGame: nextGame,
           handOrder: nextOrder,
-          selectedIds: [],
+          groups: nextGame.handNumber === prevHandNumber ? retainGroups(st.groups, nextOrder) : [],
+          selectedIds: actorId !== 'human' && nextGame.handNumber === prevHandNumber
+            ? st.selectedIds.filter(id => nextOrder.includes(id)) : [],
           tutorHint: null,
           stats: updatedStats,
           offlineElo,
@@ -1139,6 +1170,9 @@ export const useGameStore = create<AppState>()(
                 return {
                   onlineView: view,
                   handOrder: order,
+                  groups: st.onlineView?.matchId === view.matchId && st.onlineView.handNumber === view.handNumber
+                    ? retainGroups(st.groups, order) : [],
+                  selectedIds: st.selectedIds.filter(id => order.includes(id)),
                   isOnlineMatch: true,
                   screen: 'TABLE',
                   online: {
@@ -1246,6 +1280,7 @@ export const useGameStore = create<AppState>()(
         replays: st.replays,
         localGame: st.localGame,
         handOrder: st.handOrder,
+        groups: st.groups,
         tournament: st.tournament
       })
     }
