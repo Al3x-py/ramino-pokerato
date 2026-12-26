@@ -1,0 +1,110 @@
+import type { PlayingCard, Suit } from '@ramino/shared';
+import { RANK_LABELS, SUIT_SYMBOLS } from '@ramino/engine';
+
+export type CardBackStyle = 'royal' | 'crimson';
+
+function getSuitColor(suit: Suit | null, colorblind: boolean): string {
+  if (!suit) return '#b45309';
+  if (colorblind) {
+    switch (suit) {
+      case 'H': return '#dc2626';
+      case 'D': return '#2563eb';
+      case 'C': return '#15803d';
+      case 'S': return '#111827';
+    }
+  }
+  return suit === 'H' || suit === 'D' ? '#dc2626' : '#111827';
+}
+
+export function CardView({
+  card,
+  selected = false,
+  tutorHighlight = false,
+  small = false,
+  colorblind = true,
+  onClick,
+  draggable = false,
+  onDragStart,
+  onDragOver,
+  onDrop
+}: {
+  card: PlayingCard;
+  selected?: boolean;
+  tutorHighlight?: boolean;
+  small?: boolean;
+  colorblind?: boolean;
+  onClick?: () => void;
+  draggable?: boolean;
+  onDragStart?: (e: React.DragEvent) => void;
+  onDragOver?: (e: React.DragEvent) => void;
+  onDrop?: (e: React.DragEvent) => void;
+}) {
+  const rankText = card.isJoker ? '★' : card.rank ? RANK_LABELS[card.rank] : '?';
+  const suitSym = card.isJoker ? 'JOK' : card.suit ? SUIT_SYMBOLS[card.suit] : '';
+  const color = getSuitColor(card.suit, colorblind);
+  const label = card.isJoker
+    ? 'Jolly'
+    : `${rankText} di ${card.suit === 'H' ? 'Cuori' : card.suit === 'D' ? 'Quadri' : card.suit === 'C' ? 'Fiori' : 'Picche'}`;
+
+  return (
+    <button
+      type="button"
+      className={`playing-card ${small ? 'small' : ''} ${card.isJoker ? 'joker' : ''} ${selected ? 'selected' : ''} ${tutorHighlight ? 'tutor-highlight' : ''}`}
+      style={{ color }}
+      aria-label={label}
+      aria-pressed={selected}
+      onClick={onClick}
+      draggable={draggable}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+    >
+      <span className="card-corner">
+        <span>{rankText}</span>
+        <span style={{ fontSize: card.isJoker ? '0.52em' : '0.88em' }}>{suitSym}</span>
+      </span>
+      <span className="card-center-suit" aria-hidden="true">
+        {card.isJoker ? '🃏' : suitSym}
+      </span>
+      <span className="card-corner" style={{ alignSelf: 'flex-end', transform: 'rotate(180deg)' }} aria-hidden="true">
+        <span>{rankText}</span>
+        <span style={{ fontSize: card.isJoker ? '0.52em' : '0.88em' }}>{suitSym}</span>
+      </span>
+    </button>
+  );
+}
+
+export function CardBack({
+  style = 'royal',
+  small = false,
+  badge
+}: {
+  style?: CardBackStyle;
+  small?: boolean;
+  badge?: string | number;
+}) {
+  const src = style === 'royal' ? '/assets/card-back-royal.png' : '/assets/card-back-crimson.svg';
+  return (
+    <div className={`playing-card back ${small ? 'small' : ''}`} aria-hidden="true">
+      <img src={src} alt="" />
+      {badge !== undefined && (
+        <span
+          style={{
+            position: 'absolute',
+            bottom: 4,
+            right: 4,
+            background: 'rgba(4, 20, 14, 0.88)',
+            color: '#fcd34d',
+            border: '1px solid #fbbf24',
+            borderRadius: 999,
+            fontSize: '0.68rem',
+            fontWeight: 800,
+            padding: '1px 5px'
+          }}
+        >
+          {badge}
+        </span>
+      )}
+    </div>
+  );
+}
