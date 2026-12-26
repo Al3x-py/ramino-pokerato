@@ -207,3 +207,238 @@ test('landscape groups persist, protect against discards and play a set', async 
   await page.waitForTimeout(500);
   await page.screenshot({path:join(SHOTS_DIR,'groups.png')});
 });
+
+import { createSingleMatchRules } from '@ramino/engine';
+import type { TableMeld, Suit, Rank } from '@ramino/shared';
+
+test('single match extraction, persistence, HUD indicator, end summary, rematch & new draw', async ({ page }, info) => {
+  test.skip(info.project.name !== 'iphone-16-landscape');
+
+  await page.goto('/');
+  await page.getByRole('button', { name: /Partita Singola/i }).click();
+  await expect(page.getByText('PARTITA SINGOLA')).toBeVisible();
+  await expect(page.getByText('Apertura estratta')).toBeVisible();
+  await expect(page.locator('.table-shell')).toHaveCount(0);
+  await page.waitForTimeout(1800);
+  await page.screenshot({ path: join(SHOTS_DIR, 'single-extract.png') });
+
+  await page.getByRole('button', { name: 'Inizia partita' }).click();
+  await expect(page.getByText('Prepariamo il tavolo')).toBeVisible();
+  await expect(page.locator('.hud-hand-label')).toContainText(/Singola · /i, { timeout: 6000 });
+  const initialLabel = (await page.locator('.hud-hand-label').textContent())?.trim();
+
+  // Reload and verify the exact same drawn contract persists
+  await page.reload();
+  await page.getByRole('button', { name: /Riprendi Singola/i }).click();
+  await expect(page.locator('.hud-hand-label')).toHaveText(initialLabel!);
+
+  // Inject a near-close Single Match (FULL_HOUSE) and close it to test MATCH_END modal + 3 buttons
+  const rules = createSingleMatchRules('FULL_HOUSE');
+  const game = createGame({
+    seed: 'single-end',
+    players: [
+      { id: 'opp', name: 'Luca', isBot: true },
+      { id: 'human', name: 'Tu' }
+    ],
+    rules
+  });
+  const deck = createDeck();
+  game.phase = 'PLAY';
+  game.players[1]!.hand = ['d0-H-13', 'd0-C-13', 'd0-D-13', 'd0-S-8', 'd0-H-8', 'd0-C-2']
+    .map((id) => deck.find((c) => c.id === id)!);
+  await page.evaluate((saved) => localStorage.setItem('ramino-pokerato-store-v1', JSON.stringify({
+    version: 1,
+    state: { localGame: saved, handOrder: saved.players[1]!.hand.map((c: { id: string }) => c.id), autoCoachEnabled: false, soundOn: false }
+  })), game);
+  await page.reload();
+  await page.getByRole('button', { name: /Riprendi Singola · Full/i }).click();
+  await page.locator('[data-card-id="d0-H-13"]').tap({ position: { x: 10, y: 20 } });
+  await page.locator('[data-card-id="d0-C-13"]').tap({ position: { x: 10, y: 20 } });
+  await page.locator('[data-card-id="d0-D-13"]').tap({ position: { x: 10, y: 20 } });
+  await page.locator('[data-card-id="d0-S-8"]').tap({ position: { x: 10, y: 20 } });
+  await page.locator('[data-card-id="d0-H-8"]').tap({ position: { x: 10, y: 20 } });
+  await page.getByRole('button', { name: /Apri/i }).tap();
+  await page.locator('[data-card-id="d0-C-2"]').tap({ position: { x: 10, y: 20 } });
+  await page.locator('.discard-target').tap();
+
+  const summary = page.getByRole('dialog', { name: 'Riepilogo mano' });
+  await expect(summary).toBeVisible();
+  await expect(summary.getByText(/Apertura estratta: Full/i)).toBeVisible();
+  await expect(summary.getByRole('button', { name: 'Rivincita con stessa apertura' })).toBeVisible();
+  await expect(summary.getByRole('button', { name: 'Nuova apertura casuale' })).toBeVisible();
+  await expect(summary.getByRole('button', { name: 'Torna alla lobby' })).toBeVisible();
+  await page.screenshot({ path: join(SHOTS_DIR, 'single-end.png') });
+
+  // Test rematch keeps same contract
+  await summary.getByRole('button', { name: 'Rivincita con stessa apertura' }).click();
+  await expect(page.locator('.hud-hand-label')).toContainText(/Singola · Full/i, { timeout: 6000 });
+  await expect(page.locator('[data-card-id]')).toHaveCount(13);
+
+  // Also test starting a new random opening via lobby
+  await page.getByRole('button', { name: 'Torna alla lobby' }).first().click();
+  await page.evaluate(() => {
+    const raw = JSON.parse(localStorage.getItem('ramino-pokerato-store-v1')!);
+    raw.state.localGame.phase = 'MATCH_END';
+    localStorage.setItem('ramino-pokerato-store-v1', JSON.stringify(raw));
+  });
+  await page.reload();
+  await page.getByRole('button', { name: /Partita Singola/i }).click();
+  await expect(page.getByText('PARTITA SINGOLA')).toBeVisible();
+});
+
+function buildTestMelds(count: number): TableMeld[] {
+  const owners = ['human', 'opp1', 'opp2', 'opp3'];
+  const suits: Suit[] = ['S', 'H', 'D', 'C'];
+  const melds: TableMeld[] = [];
+  for (let i = 0; i < count; i++) {
+    const ownerId = owners[i % owners.length]!;
+    if (i === 0) {
+      // Meld with a Joker to verify tapping inspects instead of auto-swapping
+      melds.push({
+        id: 'm-joker',
+        ownerId,
+        kind: 'RUN',
+        handNumber: 1,
+        cards: [
+          { card: { id: 'mj-1', deck: 0, suit: 'H', rank: 5, isJoker: false }, asRank: 5, asSuit: 'H' },
+          { card: { id: 'joker-0', deck: 0, suit: null, rank: null, isJoker: true }, asRank: 6, asSuit: 'H' },
+          { card: { id: 'mj-3', deck: 0, suit: 'H', rank: 7, isJoker: false }, asRank: 7, asSuit: 'H' }
+        ]
+      });
+    } else if (i === 1) {
+      // 11-card long straight run!
+      melds.push({
+        id: 'm-long-run',
+        ownerId,
+        kind: 'RUN',
+        handNumber: 1,
+        cards: ([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as Rank[]).map((r) => ({
+          card: { id: `mlr-${r}`, deck: 0, suit: 'S', rank: r, isJoker: false },
+          asRank: r,
+          asSuit: 'S'
+        }))
+      });
+    } else {
+      const rank = ((i % 10) + 2) as Rank;
+      melds.push({
+        id: `m-test-${i}`,
+        ownerId,
+        kind: 'SET',
+        handNumber: 1,
+        cards: suits.slice(0, 3 + (i % 2)).map((suit, si) => ({
+          card: { id: `mt-${i}-${si}`, deck: 0, suit, rank, isJoker: false },
+          asRank: rank,
+          asSuit: suit
+        }))
+      });
+    }
+  }
+  return melds;
+}
+
+test('dynamic zero-scroll table (3,6,9,12,14 melds + long run), magnification & panoramic across 5 viewports', async ({ page }, info) => {
+  test.skip(info.project.name !== 'macbook-pro');
+  const viewports = [
+    { name: '852x393', width: 852, height: 393 },
+    { name: '932x430', width: 932, height: 430 },
+    { name: '667x375', width: 667, height: 375 },
+    { name: '393x852', width: 393, height: 852 },
+    { name: '1440x900', width: 1440, height: 900 }
+  ];
+
+  const baseDeck = createDeck();
+  const game = createGame({
+    seed: 'crowded-v13',
+    players: [
+      { id: 'opp1', name: 'Marco', isBot: true },
+      { id: 'human', name: 'Tu' },
+      { id: 'opp2', name: 'Elisa', isBot: true },
+      { id: 'opp3', name: 'Daniele', isBot: true }
+    ]
+  });
+  game.phase = 'PLAY';
+  game.players[1]!.hasOpened = true;
+  game.players[1]!.hand = ['d0-H-6', 'd0-S-13', 'd0-C-2', 'd0-D-4', 'd0-H-9', 'd0-C-10', 'd0-D-11', 'd0-S-12']
+    .map((id) => baseDeck.find((c) => c.id === id)!);
+
+  await page.goto('/');
+  for (const vp of viewports) {
+    await page.setViewportSize({ width: vp.width, height: vp.height });
+    for (const count of [3, 6, 9, 12, 14]) {
+      const stateCopy = { ...game, tableMelds: buildTestMelds(count) };
+      await page.evaluate((saved) => localStorage.setItem('ramino-pokerato-store-v1', JSON.stringify({
+        version: 1,
+        state: { localGame: saved, handOrder: saved.players[1]!.hand.map((c: { id: string }) => c.id), autoCoachEnabled: false, soundOn: false }
+      })), stateCopy);
+      await page.reload();
+      await page.getByRole('button', { name: /Riprendi Mano/i }).click();
+      await expect(page.locator('.meld-group')).toHaveCount(count);
+      await page.waitForTimeout(160);
+
+      const metrics = await page.evaluate(() => {
+        const sc = document.querySelector('.melds-showcase')!;
+        const scRect = sc.getBoundingClientRect();
+        const groups = Array.from(sc.querySelectorAll('.meld-group')).map((g) => {
+          const r = g.getBoundingClientRect();
+          return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+        });
+        let overlaps = 0;
+        for (let i = 0; i < groups.length; i++) {
+          for (let j = i + 1; j < groups.length; j++) {
+            const a = groups[i]!, b = groups[j]!;
+            const ix = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+            const iy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+            if (ix > 1.5 && iy > 1.5) overlaps++;
+          }
+        }
+        const clipped = groups.filter((g) =>
+          g.left < scRect.left - 2 || g.right > scRect.right + 2 || g.top < scRect.top - 2 || g.bottom > scRect.bottom + 2
+        ).length;
+        return {
+          scrollOverflowH: sc.scrollHeight - sc.clientHeight,
+          scrollOverflowW: sc.scrollWidth - sc.clientWidth,
+          overlaps,
+          clipped
+        };
+      });
+
+      expect(metrics.scrollOverflowH, `${vp.name} count=${count} scrollOverflowH`).toBeLessThanOrEqual(2);
+      expect(metrics.scrollOverflowW, `${vp.name} count=${count} scrollOverflowW`).toBeLessThanOrEqual(2);
+      expect(metrics.overlaps, `${vp.name} count=${count} overlaps`).toBe(0);
+      expect(metrics.clipped, `${vp.name} count=${count} clipped`).toBe(0);
+
+      if (vp.name === '852x393' && count === 12) {
+        await page.screenshot({ path: join(SHOTS_DIR, 'crowded-852x393.png') });
+      }
+      if (vp.name === '1440x900' && count === 12) {
+        await page.screenshot({ path: join(SHOTS_DIR, 'crowded-mac.png') });
+      }
+    }
+
+    // Verify smart magnification & no auto-joker-swap + Escape close + panoramic mode on 852x393
+    if (vp.name === '852x393') {
+      await page.locator('[data-meld-id="m-joker"]').click();
+      await expect(page.getByRole('dialog', { name: /Dettaglio combinazione/i })).toBeVisible();
+      // Confirm Joker was NOT swapped automatically (human hand still has 8 cards)
+      await expect(page.locator('[data-card-id]')).toHaveCount(8);
+      await page.screenshot({ path: join(SHOTS_DIR, 'meld-zoom-852x393.png') });
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog', { name: /Dettaglio combinazione/i })).toHaveCount(0);
+
+      const beforeArea = await page.locator('.melds-showcase').evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width * r.height;
+      });
+      await page.getByRole('button', { name: 'Tavolo panoramico' }).click();
+      await page.waitForTimeout(160);
+      const afterArea = await page.locator('.melds-showcase').evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width * r.height;
+      });
+      expect(afterArea).toBeGreaterThan(beforeArea);
+      await expect(page.locator('[data-card-id]').first()).toBeInViewport();
+      await page.screenshot({ path: join(SHOTS_DIR, 'panoramic-852x393.png') });
+      await page.getByRole('button', { name: 'Riduci tavolo panoramico' }).click();
+    }
+  }
+});

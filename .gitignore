@@ -14,3 +14,5 @@ playwright-report/
 apps/apple/engine.js
 xcuserdata/
 apps/apple/Game/
+apps/apple/build/
+apps/apple/dist/

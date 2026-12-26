@@ -1,4 +1,5 @@
 import type { OpeningContract, RulesConfig } from '@ramino/shared';
+import { createRngState, nextInt } from './rng.js';
 
 export const CANONICAL_8_CONTRACTS: OpeningContract[] = [
   'PAIR',
@@ -109,4 +110,30 @@ export function normalizeRules(partial?: Partial<RulesConfig>): RulesConfig {
   merged.minStockForBuy = Math.max(merged.buyPenaltyCards + 1, Math.floor(merged.minStockForBuy));
   merged.buyWindowMs = Math.max(1000, Math.min(15000, Math.floor(merged.buyWindowMs)));
   return merged;
+}
+
+/**
+ * Draws one of the 8 canonical poker opening contracts uniformly using the engine PRNG.
+ */
+export function drawSingleMatchContract(seed: string): OpeningContract {
+  const rng = createRngState(`single-contract:${seed}`);
+  const pick = nextInt(rng, CANONICAL_8_CONTRACTS.length);
+  return CANONICAL_8_CONTRACTS[pick.value]!;
+}
+
+/**
+ * Builds RulesConfig for a standalone 1-hand Single Match using the drawn contract.
+ */
+export function createSingleMatchRules(
+  contract: OpeningContract,
+  base: Partial<RulesConfig> = DEFAULT_RULES
+): RulesConfig {
+  return normalizeRules({
+    ...base,
+    id: `single-${contract.toLowerCase()}`,
+    name: 'Partita Singola (1 Mano)',
+    isSingleMatch: true,
+    totalHands: 1,
+    handContracts: [contract]
+  });
 }

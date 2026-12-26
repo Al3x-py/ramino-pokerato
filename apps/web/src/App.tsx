@@ -4,6 +4,7 @@ import { getLeagueForElo, UI_STRINGS } from '@ramino/shared';
 import { useGameStore, type ScreenMode } from './store';
 import { GameTable } from './components/GameTable';
 import { IosHints } from './components/IosHints';
+import { SingleExtractionView } from './components/SingleExtractionView';
 import {
   BotsAndLeaderboardView,
   HomeLobbyView,
@@ -90,6 +91,17 @@ export function App() {
     const id = window.setTimeout(st.dealMatch, 3200);
     return () => window.clearTimeout(id);
   }, [st.pendingMatch, st.dealMatch]);
+
+  if (st.singleExtraction) {
+    return (
+      <SingleExtractionView
+        contract={st.singleExtraction.contract}
+        colorblind={st.colorblind}
+        onStart={st.confirmSingleMatchStart}
+        onCancel={st.cancelSingleExtraction}
+      />
+    );
+  }
 
   const playerCount = Math.min(st.selectedBotIds.length + 1, Math.max(2, st.pendingMatch?.playerCount ?? 4));
   if (st.pendingMatch) return (

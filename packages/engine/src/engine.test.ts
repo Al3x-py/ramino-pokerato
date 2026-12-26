@@ -3,16 +3,20 @@ import type { PlayingCard } from '@ramino/shared';
 import {
   applyAction,
   buildPreTurnCoachTip,
+  CANONICAL_8_CONTRACTS,
   cardPoints,
   countTotalCards,
   createDeck,
   createGame,
+  createSingleMatchRules,
   DEFAULT_RULES,
   detectPlayerDifficulty,
+  drawSingleMatchContract,
   explainContractError,
   findBestHandPartition,
   findPossibleOpenings,
   formatCard,
+  getCurrentContract,
   getPlayerView,
   handPoints,
   normalizeRules,
@@ -930,5 +934,91 @@ describe('Game State Machine, BUY_WINDOW, Joker Swap, Scoring & Anti-Cheat', () 
       viewerHand: [c('5c', 5, 'C'), c('6c', 6, 'C'), c('7c', 7, 'C'), c('2d', 2, 'D')]
     });
     expect(openedTip.statusIt).toContain('combinazione');
+  });
+});
+
+describe('Single Match (Partita Singola v1.3)', () => {
+  it('draws deterministically from seed and covers all 8 contracts', () => {
+    expect(drawSingleMatchContract('abc-123')).toBe(drawSingleMatchContract('abc-123'));
+    const seen = new Set<string>();
+    for (let i = 0; i < 400; i++) {
+      seen.add(drawSingleMatchContract(`seed-${i}`));
+    }
+    expect(seen.size).toBe(8);
+  });
+
+  it('supports all 8 contracts, keeps COMPRO enabled on contracts 1-7 and disabled on HAND_CLOSE, and ends on hand 1', () => {
+    for (const contract of CANONICAL_8_CONTRACTS) {
+      const rules = createSingleMatchRules(contract);
+      expect(rules.isSingleMatch).toBe(true);
+      expect(rules.totalHands).toBe(1);
+      expect(rules.handContracts).toEqual([contract]);
+
+      let g = createGame({
+        seed: `single-${contract}`,
+        players: [
+          { id: 'p0', name: 'Ale' },
+          { id: 'p1', name: 'Marco', isBot: true },
+          { id: 'p2', name: 'Giulia', isBot: true }
+        ],
+        rules
+      });
+      expect(getCurrentContract(g)).toBe(contract);
+
+      // Draw & discard by p1 to verify BUY_WINDOW behavior
+      g = applyAction(g, { type: 'DRAW_STOCK', playerId: 'p1' }).state;
+      g = applyAction(g, { type: 'DISCARD', playerId: 'p1', cardId: g.players[1]!.hand[0]!.id }).state;
+      if (contract === 'HAND_CLOSE') {
+        expect(g.phase).toBe('DRAW');
+        expect(g.buyWindow).toBeNull();
+      } else {
+        expect(g.phase).toBe('BUY_WINDOW');
+        expect(g.buyWindow?.eligibleBuyers.length).toBeGreaterThan(0);
+      }
+
+      // Arrange quick winning hand for p0 matching contract
+      const gWin = createGame({
+        seed: `win-${contract}`,
+        players: [
+          { id: 'p0', name: 'Ale' },
+          { id: 'p1', name: 'Marco', isBot: true }
+        ],
+        rules
+      });
+      gWin.currentTurnIndex = 0;
+      gWin.phase = 'PLAY';
+      gWin.players[1]!.hand = [c('10c', 10, 'C')];
+      gWin.players[1]!.hasOpened = false;
+
+      const sampleGroups: Record<string, PlayingCard[][]> = {
+        PAIR: [[c('k1', 13, 'S'), c('k2', 13, 'H')]],
+        TWO_PAIR: [[c('q1', 12, 'S'), c('q2', 12, 'D')], [c('5a', 5, 'H'), c('5b', 5, 'C')]],
+        THREE_OF_A_KIND: [[c('7a', 7, 'S'), c('7b', 7, 'H'), c('7c', 7, 'D')]],
+        FULL_HOUSE: [[c('9a', 9, 'S'), c('9b', 9, 'H'), c('9c', 9, 'D')], [c('4a', 4, 'S'), c('4b', 4, 'C')]],
+        STRAIGHT_5: [[c('3s', 3, 'S'), c('4h', 4, 'H'), c('5d', 5, 'D'), c('6c', 6, 'C'), c('7s', 7, 'S')]],
+        FOUR_OF_A_KIND: [[c('a1', 14, 'S'), c('a2', 14, 'H'), c('a3', 14, 'D'), c('a4', 14, 'C')]],
+        STRAIGHT_FLUSH_5: [[c('5h', 5, 'H'), c('6h', 6, 'H'), c('7h', 7, 'H'), c('8h', 8, 'H'), c('9h', 9, 'H')]],
+        HAND_CLOSE: [[c('8s', 8, 'S'), c('8h', 8, 'H'), c('8d', 8, 'D')]]
+      };
+      const groups = sampleGroups[contract]!;
+      gWin.players[0]!.hand = groups.flat();
+
+      const view = getPlayerView(gWin, 'p0');
+      expect(view.contract).toBe(contract);
+      expect(suggestBestMove(view).kind).toBe('OPEN');
+
+      const opened = applyAction(gWin, {
+        type: 'OPEN_HAND',
+        playerId: 'p0',
+        groups: groups.map((gr) => gr.map((x) => x.id))
+      });
+      expect(opened.ok).toBe(true);
+      expect(opened.state.phase).toBe('MATCH_END');
+      expect(opened.state.winnerId).toBe('p0');
+      const p0Entry = opened.state.lastHandSummary!.entries.find((e) => e.playerId === 'p0')!;
+      const p1Entry = opened.state.lastHandSummary!.entries.find((e) => e.playerId === 'p1')!;
+      expect(p0Entry.deltaPoints).toBe(-10);
+      expect(p1Entry.deltaPoints).toBe(contract === 'HAND_CLOSE' ? 20 : 120);
+    }
   });
 });

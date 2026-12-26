@@ -5,6 +5,7 @@ import type {
   ChatMessage,
   DifficultyMode,
   Locale,
+  OpeningContract,
   PlayingCard,
   QuickEmote,
   RoomPlayerSummary,
@@ -16,7 +17,9 @@ import {
   applyAction,
   createGame,
   createRngState,
+  createSingleMatchRules,
   DEFAULT_RULES,
+  drawSingleMatchContract,
   findFreeMelds,
   findPossibleAttachments,
   findPossibleJokerSwaps,
@@ -42,7 +45,22 @@ import {
 import type { CardBackStyle } from './components/CardView';
 import { haptic, playTone } from './audio';
 
-type MatchOptions = { quick?: boolean; playerCount?: number; customRules?: RulesConfig; ranked?: boolean };
+export interface SingleExtractionState {
+  seed: string;
+  contract: OpeningContract;
+  playerCount?: number;
+  customRules?: RulesConfig;
+  ranked?: boolean;
+}
+
+type MatchOptions = {
+  quick?: boolean;
+  playerCount?: number;
+  customRules?: RulesConfig;
+  ranked?: boolean;
+  singleContract?: OpeningContract;
+  seed?: string;
+};
 export type ScreenMode = 'LOBBY' | 'TABLE' | 'ONLINE' | 'TOURNAMENT' | 'BOTS' | 'RULES' | 'STATS' | 'TUTORIAL';
 export type GamePace = 'REALISTIC' | 'RELAXED' | 'FAST';
 
@@ -159,8 +177,13 @@ interface AppState {
   refreshAdaptiveOpponents: (count?: number) => void;
   toggleBotOpponent: (botId: string) => void;
   pendingMatch: MatchOptions | null;
+  singleExtraction: SingleExtractionState | null;
   dealMatch: () => void;
   startOfflineMatch: (opts: MatchOptions) => void;
+  startSingleMatchExtraction: (opts?: { playerCount?: number; customRules?: RulesConfig; skipConfirm?: boolean }) => void;
+  confirmSingleMatchStart: () => void;
+  rematchSingleSameContract: (contract: OpeningContract) => void;
+  cancelSingleExtraction: () => void;
   resumeSavedMatch: () => void;
   quitToLobby: () => void;
   dispatchGameAction: (action: SerializedGameAction) => boolean;
@@ -438,28 +461,83 @@ export const useGameStore = create<AppState>()(
       },
 
       pendingMatch: null,
+      singleExtraction: null,
       startOfflineMatch: (opts) => {
         const { localGame, pendingMatch } = get();
         if (pendingMatch) return;
         if (localGame && localGame.phase !== 'MATCH_END' &&
             !window.confirm('Hai una partita in corso. Sostituirla con una nuova?')) return;
-        set({ pendingMatch: opts });
+        set({ pendingMatch: opts, singleExtraction: null });
+      },
+      startSingleMatchExtraction: (opts) => {
+        const { localGame } = get();
+        if (!opts?.skipConfirm && localGame && localGame.phase !== 'MATCH_END' &&
+            !window.confirm('Hai una partita in corso. Sostituirla con una nuova?')) return;
+        clearTimers();
+        const seed = `rms-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+        const contract = drawSingleMatchContract(seed);
+        set({
+          singleExtraction: {
+            seed,
+            contract,
+            playerCount: opts?.playerCount,
+            customRules: opts?.customRules
+          },
+          pendingMatch: null,
+          botActivity: null,
+          buySecondsLeft: 0
+        });
+      },
+      confirmSingleMatchStart: () => {
+        const ext = get().singleExtraction;
+        if (!ext) return;
+        const rules = createSingleMatchRules(ext.contract, ext.customRules ?? get().customRules);
+        set({
+          singleExtraction: null,
+          pendingMatch: {
+            singleContract: ext.contract,
+            seed: ext.seed,
+            playerCount: ext.playerCount,
+            customRules: rules,
+            ranked: ext.ranked
+          }
+        });
+      },
+      rematchSingleSameContract: (contract) => {
+        clearTimers();
+        const seed = `rms-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+        const rules = createSingleMatchRules(contract, get().customRules);
+        set({
+          singleExtraction: null,
+          pendingMatch: {
+            singleContract: contract,
+            seed,
+            customRules: rules
+          },
+          botActivity: null,
+          buySecondsLeft: 0
+        });
+      },
+      cancelSingleExtraction: () => {
+        set({ singleExtraction: null, screen: 'LOBBY' });
       },
       dealMatch: () => {
         const pending = get().pendingMatch;
         if (!pending) return;
-        const { quick = false, playerCount, customRules, ranked = false } = pending;
+        const { quick = false, playerCount, customRules, ranked = false, singleContract, seed: fixedSeed } = pending;
         clearTimers();
         const st = get();
         const chosenIds = st.selectedBotIds.slice(0, Math.max(1, (playerCount ?? st.selectedBotIds.length + 1) - 1));
         const bots = chosenIds.map((id) => getBotById(id)).filter((b): b is BotProfile => Boolean(b));
-        const rules = normalizeRules(
-          customRules ??
-            (quick
-              ? { ...st.customRules, handContracts: QUICK_4_CONTRACTS, totalHands: 4, name: 'Partita Veloce (4 Mani)' }
-              : st.customRules)
-        );
-        const seed = `rm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+        const rules = singleContract
+          ? createSingleMatchRules(singleContract, customRules ?? st.customRules)
+          : normalizeRules(
+              customRules ??
+                (quick
+                  ? { ...st.customRules, handContracts: QUICK_4_CONTRACTS, totalHands: 4, name: 'Partita Veloce (4 Mani)' }
+                  : st.customRules)
+            );
+        const seed = fixedSeed ?? `rm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
         const game = createGame({
           matchId: seed,
           seed,

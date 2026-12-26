@@ -47,6 +47,7 @@ export type UnopenedPenaltyMode = 'FIXED_PLUS_50' | 'DOUBLE_HAND';
 export interface RulesConfig {
   id: string;
   name: string;
+  isSingleMatch?: boolean;
   totalHands: number;
   handContracts: OpeningContract[];
   handSize: number;

@@ -3,15 +3,19 @@ import {
   ArrowLeft,
   ArrowUpDown,
   Lightbulb,
+  Maximize2,
+  Minimize2,
   RotateCcw,
-  ShoppingCart,
   Volume2,
-  VolumeX
+  VolumeX,
+  X
 } from 'lucide-react';
 import {
   CONTRACT_LABELS,
   UI_STRINGS,
   type PlayingCard,
+  type Rank,
+  type Suit,
   type TableMeld
 } from '@ramino/shared';
 import {
@@ -22,7 +26,9 @@ import {
   findPossibleOpenings,
   formatCard,
   getPlayerView,
+  RANK_LABELS,
   suggestBestMove,
+  SUIT_SYMBOLS,
   validateAttach,
   validateTableMeld,
   type PublicPlayerView
@@ -35,46 +41,165 @@ import { CardBack, CardView, type CardBackStyle } from './CardView';
 
 type SeatSlot = 'north' | 'west' | 'east';
 
+const SEAT_COLORS = {
+  human: '#fbbf24',
+  west: '#38bdf8',
+  north: '#f472b6',
+  east: '#a78bfa'
+} as const;
+
+function meldKindLabel(kind: TableMeld['kind'], count: number): string {
+  if (kind === 'PAIR') return 'Coppia';
+  if (kind === 'SET') return count >= 4 ? 'Poker' : 'Tris';
+  return 'Scala';
+}
+
+interface MeldGridLayout {
+  cardW: number;
+  cardH: number;
+  gap: number;
+  steps: number[];
+}
+
 /**
- * Renders an opponent's face-down cards fanned in an arc ("girate di spalle").
+ * Computes the largest readable card dimensions so EVERY table meld fits
+ * inside boxW x boxH with ZERO scrollbars, ZERO clipping, and ZERO overlap.
  */
-function OpponentCardFan({
+function solveMeldGrid(melds: readonly TableMeld[], boxW: number, boxH: number): MeldGridLayout {
+  if (melds.length === 0 || boxW <= 0 || boxH <= 0) {
+    return { cardW: 54, cardH: 76, gap: 6, steps: [] };
+  }
+  const count = melds.length;
+  const maxW =
+    boxH < 230
+      ? count <= 3 ? 56 : count <= 6 ? 45 : count <= 9 ? 38 : 32
+      : count <= 3 ? 72 : count <= 6 ? 58 : count <= 9 ? 48 : 42;
+  const availW = Math.max(120, boxW - 10);
+  const availH = Math.max(54, boxH - 8);
+  const gap = boxH < 230 ? 4 : 7;
+  const groupPadX = 6;
+  const groupPadY = 6;
+
+  for (let cardW = maxW; cardW >= 16; cardW--) {
+    const cardH = Math.round(cardW * 1.38);
+    const steps: number[] = [];
+    const widths: number[] = [];
+    let fitsWidth = true;
+
+    for (const m of melds) {
+      const n = Math.max(1, m.cards.length);
+      if (n === 1) {
+        steps.push(cardW);
+        widths.push(cardW + groupPadX);
+        continue;
+      }
+      const alpha = n >= 9 ? 0.33 : n >= 6 ? 0.40 : 0.50;
+      let step = Math.max(Math.min(13, cardW - 3), Math.round(cardW * alpha));
+      if (cardW + (n - 1) * step + groupPadX > availW) {
+        step = Math.floor((availW - groupPadX - cardW) / (n - 1));
+      }
+      const minStep = Math.min(9, Math.max(5, Math.floor((availW - groupPadX - cardW) / (n - 1))));
+      if (step < minStep) {
+        fitsWidth = false;
+        break;
+      }
+      steps.push(step);
+      widths.push(cardW + (n - 1) * step + groupPadX);
+    }
+    if (!fitsWidth) continue;
+
+    let rows = 1;
+    let curW = 0;
+    for (const mw of widths) {
+      if (curW === 0) {
+        curW = mw;
+      } else if (curW + gap + mw <= availW) {
+        curW += gap + mw;
+      } else {
+        rows += 1;
+        curW = mw;
+      }
+    }
+
+    const totalH = rows * (cardH + groupPadY) + (rows - 1) * gap;
+    if (totalH <= availH) {
+      return { cardW, cardH, gap, steps };
+    }
+  }
+
+  // Ultra-crowded fallback: guarantee totalH <= availH with zero overflow
+  const cardW = 16;
+  const fallbackGap = 3;
+  const steps = melds.map((m) => {
+    const n = Math.max(1, m.cards.length);
+    if (n === 1) return cardW;
+    return Math.max(6, Math.min(10, Math.floor((availW - groupPadX - cardW) / (n - 1))));
+  });
+  let rows = 1;
+  let curW = 0;
+  for (let i = 0; i < melds.length; i++) {
+    const n = Math.max(1, melds[i]!.cards.length);
+    const mw = cardW + (n - 1) * steps[i]! + groupPadX;
+    if (curW === 0) curW = mw;
+    else if (curW + fallbackGap + mw <= availW) curW += fallbackGap + mw;
+    else { rows += 1; curW = mw; }
+  }
+  const cardH = Math.max(20, Math.floor((availH - (rows - 1) * fallbackGap) / rows) - 4);
+  return { cardW, cardH, gap: fallbackGap, steps };
+}
+
+function getMeldExtensionHints(meld: TableMeld): string[] {
+  const hints: string[] = [];
+  if (meld.kind === 'RUN' || meld.kind === 'POKER_STRAIGHT') {
+    const suit = meld.kind === 'RUN' ? meld.cards.find((s) => s.asSuit)?.asSuit ?? null : null;
+    const suitLabel = suit ? SUIT_SYMBOLS[suit] : 'qualsiasi seme';
+    const ranks = meld.cards.map((s) => s.asRank);
+    const minR = Math.min(...ranks);
+    const maxR = Math.max(...ranks);
+    if (minR > 1) {
+      const lowLabel = minR - 1 === 1 ? 'A' : RANK_LABELS[(minR - 1) as Rank] ?? String(minR - 1);
+      hints.push(`${lowLabel}${suit ? suitLabel : ''}`);
+    }
+    if (maxR < 14) {
+      const highLabel = RANK_LABELS[(maxR + 1) as Rank] ?? String(maxR + 1);
+      hints.push(`${highLabel}${suit ? suitLabel : ''}`);
+    }
+  } else {
+    const rank = meld.cards.find((s) => !s.card.isJoker)?.asRank ?? meld.cards[0]?.asRank;
+    if (rank) {
+      const rLabel = RANK_LABELS[rank as Rank] ?? String(rank);
+      const usedSuits = new Set<Suit>(
+        meld.cards.filter((s) => !s.card.isJoker && s.card.suit).map((s) => s.card.suit!)
+      );
+      for (const s of ['S', 'H', 'D', 'C'] as const) {
+        if (!usedSuits.has(s)) hints.push(`${rLabel}${SUIT_SYMBOLS[s]}`);
+      }
+    }
+  }
+  return hints;
+}
+
+/**
+ * Sleek stacked mini-deck + numeric counter replacing wide 9-card opponent fan.
+ */
+function OpponentMiniDeck({
   count,
   cardBack,
-  position,
   active
 }: {
   count: number;
   cardBack: CardBackStyle;
-  position: SeatSlot;
   active: boolean;
 }) {
-  const visible = Math.max(0, Math.min(count, 9));
   const src = cardBack === 'royal' ? '/assets/card-back-royal.png' : '/assets/card-back-crimson.svg';
-  const spread = visible > 1 ? 34 : 0;
   return (
-    <div className={`opp-fan opp-fan-${position} ${active ? 'active' : ''}`} aria-label={`${count} carte coperte`}>
-      <div className="opp-fan-cards">
-        {Array.from({ length: visible }).map((_, i) => {
-          const t = visible === 1 ? 0 : i / (visible - 1) - 0.5;
-          const rot = t * spread;
-          const tx = t * Math.min(visible * 5.2, 34);
-          const ty = Math.abs(t) * 8;
-          return (
-            <img
-              key={i}
-              src={src}
-              alt=""
-              className="opp-fan-card"
-              style={{
-                transform: `translateX(${tx}px) translateY(${ty}px) rotate(${rot}deg)`,
-                zIndex: i + 1
-              }}
-            />
-          );
-        })}
-      </div>
-      <span className="opp-fan-count">{count}</span>
+    <div className={`opp-mini-deck ${active ? 'active' : ''}`} aria-label={`${count} carte coperte`}>
+      <span className="opp-mini-stack" aria-hidden="true">
+        <img src={src} alt="" className="opp-mini-card back-2" />
+        <img src={src} alt="" className="opp-mini-card back-1" />
+        <img src={src} alt="" className="opp-mini-card front" />
+      </span>
+      <span className="opp-mini-count">{count}</span>
     </div>
   );
 }
@@ -112,7 +237,8 @@ function OpponentSeat({
   startedAt,
   durationMs,
   openedLabel,
-  closedLabel
+  closedLabel,
+  color
 }: {
   opp: PublicPlayerView;
   position: SeatSlot;
@@ -122,6 +248,7 @@ function OpponentSeat({
   durationMs?: number;
   openedLabel: string;
   closedLabel: string;
+  color: string;
 }) {
   const bot = opp.botProfileId ? getBotById(opp.botProfileId) : undefined;
   return (
@@ -134,19 +261,21 @@ function OpponentSeat({
           </div>
           <div className="seat-card-info">
             <span className="seat-name">
+              <span className="seat-color-dot" style={{ backgroundColor: color }} aria-hidden="true" />
               {opp.name.split(' ')[0]}
             </span>
             <div className="seat-stats">
-              <span className={`badge ${opp.hasOpened ? 'badge-emerald' : 'badge-muted'}`} style={{ fontSize: '0.52rem', padding: '0.06rem 0.26rem' }}>
+              <span className={`badge ${opp.hasOpened ? 'badge-emerald' : 'badge-muted'}`} style={{ fontSize: '0.5rem', padding: '0.04rem 0.24rem' }}>
                 {opp.hasOpened ? openedLabel : closedLabel}
               </span>
-              <span className="seat-buys"><ShoppingCart size={9} style={{ verticalAlign: 'middle' }} />{opp.buysUsed}/{opp.maxBuys}</span>
               <strong style={{ color: '#fbbf24' }}>{opp.totalScore}pt</strong>
             </div>
           </div>
         </div>
+        <div className="seat-deck-row">
+          <OpponentMiniDeck count={opp.handCount} cardBack={cardBack} active={active} />
+        </div>
       </div>
-      <OpponentCardFan count={opp.handCount} cardBack={cardBack} position={position} active={active} />
     </div>
   );
 }
@@ -157,7 +286,12 @@ export function GameTable() {
   const view = useMemo(() => isOnlineMatch ? onlineView : localGame ? getPlayerView(localGame, 'human') : null,
     [localGame, onlineView, isOnlineMatch]);
   const scoreDialogRef = useRef<HTMLDialogElement>(null);
+  const showcaseRef = useRef<HTMLDivElement>(null);
+  const [showcaseBox, setShowcaseBox] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [draggedCardId, setDraggedCardId] = useState<string | null>(null);
+  const [hoveredMeldId, setHoveredMeldId] = useState<string | null>(null);
+  const [inspectedMeldId, setInspectedMeldId] = useState<string | null>(null);
+  const [panoramic, setPanoramic] = useState(false);
   const finger = useRef<{ id: string; x: number; y: number; scroll?: number; preview?: HTMLElement } | null>(null);
   const suppressClick = useRef<string | null>(null);
   useEffect(() => () => { finger.current?.preview?.remove(); }, []);
@@ -165,6 +299,39 @@ export function GameTable() {
   const [coachDismissedKey, setCoachDismissedKey] = useState<string | null>(null);
   const [showTurnSplash, setShowTurnSplash] = useState(false);
   const prevMyTurnRef = useRef(false);
+
+  const hasView = Boolean(view);
+  // Measure available meld area accurately with ResizeObserver (avoids layout thrashing)
+  useEffect(() => {
+    const el = showcaseRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    let raf = 0;
+    const ro = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) return;
+      const w = Math.round(entry.contentRect.width);
+      const h = Math.round(entry.contentRect.height);
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        setShowcaseBox((prev) =>
+          Math.abs(prev.w - w) >= 2 || Math.abs(prev.h - h) >= 2 ? { w, h } : prev
+        );
+      });
+    });
+    ro.observe(el);
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
+  }, [hasView]);
+
+  // Auto-close inspected meld popover on hand end / removal
+  useEffect(() => {
+    if (!inspectedMeldId) return;
+    if (!view || view.phase === 'HAND_END' || view.phase === 'MATCH_END' || !view.tableMelds.some((m) => m.id === inspectedMeldId)) {
+      setInspectedMeldId(null);
+    }
+  }, [view, inspectedMeldId]);
 
   const activeTurnPlayer = view?.currentTurnPlayerId;
   const activePhase = view?.phase;
@@ -316,11 +483,34 @@ export function GameTable() {
       !view.buyWindow.turnPlayerPassedPriority
   );
 
-  // Mac keyboard shortcuts: S=Sort, P=Pesca/Draw, C=Compro, Enter=Apri/Cala, Z=Undo
+  // Map player IDs to consistent subtle seat colors
+  const playerColorMap = useMemo(() => {
+    const map = new Map<string, string>();
+    if (view) map.set(view.viewerId, SEAT_COLORS.human);
+    for (const { opp, position } of seatedOpponents) {
+      map.set(opp.id, SEAT_COLORS[position]);
+    }
+    return map;
+  }, [view, seatedOpponents]);
+
+  const meldLayout = useMemo(() => {
+    if (!view) return { cardW: 54, cardH: 76, gap: 6, steps: [] as number[] };
+    return solveMeldGrid(view.tableMelds, showcaseBox.w, showcaseBox.h);
+  }, [view, showcaseBox.w, showcaseBox.h]);
+
+  // Mac keyboard shortcuts: Escape=Close zoom/panoramic, S=Sort, P=Pesca/Draw, C=Compro, Enter=Apri/Cala, Z=Undo
   useEffect(() => {
     if (!view) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key === 'Escape') {
+        if (inspectedMeldId) {
+          setInspectedMeldId(null);
+        } else if (panoramic) {
+          setPanoramic(false);
+        }
+        return;
+      }
       const k = e.key.toLowerCase();
       if (k === 's') {
         st.sortHand(e.shiftKey ? 'rank' : 'suit');
@@ -352,7 +542,7 @@ export function GameTable() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [view, st, canBuyNow, canClaimPriority, isMyTurn, possibleOpenings]);
+  }, [view, st, canBuyNow, canClaimPriority, isMyTurn, possibleOpenings, inspectedMeldId, panoramic]);
 
   useEffect(() => {
     st.stepBotsIfNeeded();
@@ -362,6 +552,7 @@ export function GameTable() {
   if (!view) return null;
 
   const t = UI_STRINGS[st.locale];
+  const isSingleMatch = Boolean(view.rules.isSingleMatch || view.totalHands === 1);
   const contractMeta = CONTRACT_LABELS[view.contract];
   const coachCardSet = new Set(liveSuggestion?.cardIds ?? (preTurnTip?.readyToOpen ? preTurnTip.cardIds : []));
   const mustDrawNow = isMyTurn && (view.phase === 'DRAW' || canClaimPriority);
@@ -370,6 +561,24 @@ export function GameTable() {
   const dragIds = (id: string) => st.selectedIds.includes(id)
     ? st.selectedIds : st.groups.find(group => group.includes(id)) ?? [id];
   const moving = draggedCardId ? dragIds(draggedCardId) : [];
+  const compatibleDragMeldIds = (() => {
+    const out = new Set<string>();
+    if (!moving.length || !inPlayStep || !view.viewerHasOpened || lockedAfterOpen) return out;
+    const movingCards = orderedHand.filter((c) => moving.includes(c.id));
+    if (movingCards.length !== moving.length) return out;
+    for (const m of view.tableMelds) {
+      if (validateAttach(m, movingCards, view.rules)) {
+        out.add(m.id);
+      } else if (
+        movingCards.length === 1 &&
+        possibleSwaps.some((s) => s.meldId === m.id && s.replacementCardId === movingCards[0]!.id)
+      ) {
+        out.add(m.id);
+      }
+    }
+    return out;
+  })();
+  const inspectedMeld = inspectedMeldId ? view.tableMelds.find((m) => m.id === inspectedMeldId) ?? null : null;
   const groupOf = (id?: string) => id ? st.groups.findIndex(g => g.includes(id)) : -1;
   const canSeparate = st.groups.some(g => g.some(id => st.selectedIds.includes(id)));
   const discardReady = inPlayStep && (draggedCardId ? moving.length === 1 : st.selectedIds.length === 1);
@@ -398,6 +607,7 @@ export function GameTable() {
     if (!drag?.preview) return;
     drag.preview.remove();
     setDraggedCardId(null);
+    setHoveredMeldId(null);
     if (!touch) return;
     const target = document.elementFromPoint(touch.clientX, touch.clientY);
     const id = target?.closest<HTMLElement>('[data-card-id]')?.dataset.cardId;
@@ -441,41 +651,36 @@ export function GameTable() {
   };
 
   const handleMeldClick = (meld: TableMeld, ids = st.selectedIds) => {
-    if (!inPlayStep || !view.viewerHasOpened) return;
-    if (ids.length > 0) {
-      if (ids.length === 1) {
-        const swap = possibleSwaps.find(
-          (s) => s.meldId === meld.id && s.replacementCardId === ids[0]
-        );
-        if (swap) {
-          st.dispatchGameAction({
-            type: 'REPLACE_JOKER',
-            playerId: view.viewerId,
-            meldId: swap.meldId,
-            jokerCardId: swap.jokerCardId,
-            replacementCardId: swap.replacementCardId
-          });
-          return;
-        }
-      }
-      st.dispatchGameAction({
-        type: 'ATTACH_CARDS',
-        playerId: view.viewerId,
-        meldId: meld.id,
-        cardIds: ids
-      });
-    } else {
-      const autoSwap = possibleSwaps.find((s) => s.meldId === meld.id);
-      if (autoSwap) {
+    // When no cards are selected, tapping inspects/magnifies the meld WITHOUT auto-swapping Jokers.
+    if (ids.length === 0) {
+      setInspectedMeldId((cur) => (cur === meld.id ? null : meld.id));
+      return;
+    }
+    if (!inPlayStep || !view.viewerHasOpened) {
+      setInspectedMeldId((cur) => (cur === meld.id ? null : meld.id));
+      return;
+    }
+    if (ids.length === 1) {
+      const swap = possibleSwaps.find(
+        (s) => s.meldId === meld.id && s.replacementCardId === ids[0]
+      );
+      if (swap) {
         st.dispatchGameAction({
           type: 'REPLACE_JOKER',
           playerId: view.viewerId,
-          meldId: autoSwap.meldId,
-          jokerCardId: autoSwap.jokerCardId,
-          replacementCardId: autoSwap.replacementCardId
+          meldId: swap.meldId,
+          jokerCardId: swap.jokerCardId,
+          replacementCardId: swap.replacementCardId
         });
+        return;
       }
     }
+    st.dispatchGameAction({
+      type: 'ATTACH_CARDS',
+      playerId: view.viewerId,
+      meldId: meld.id,
+      cardIds: ids
+    });
   };
 
   const handleDiscard = () => {
@@ -495,7 +700,7 @@ export function GameTable() {
     st.selectedIds.length === 1 ? view.viewerHand.find((c) => c.id === st.selectedIds[0]) : undefined;
 
   return (
-    <div className="table-shell felt-surface">
+    <div className={`table-shell felt-surface ${panoramic ? 'panoramic' : ''}`}>
       {/* Minimal Floating Table HUD (no bar) */}
       <header className="table-hud">
         <div className="hud-left">
@@ -510,14 +715,30 @@ export function GameTable() {
           <button
             type="button"
             className="hud-hand-label"
-            aria-label={`Mano ${view.handNumber}/${view.totalHands} ${st.locale === 'it' ? contractMeta.it : contractMeta.en} — Tabellone punteggi`}
+            aria-label={
+              isSingleMatch
+                ? `${t.singlePrefix ?? 'Singola'} ${st.locale === 'it' ? contractMeta.it : contractMeta.en} — Tabellone punteggi`
+                : `Mano ${view.handNumber}/${view.totalHands} ${st.locale === 'it' ? contractMeta.it : contractMeta.en} — Tabellone punteggi`
+            }
             onClick={() => scoreDialogRef.current?.showModal()}
           >
-            {`Mano ${view.handNumber}/${view.totalHands} · ${st.locale === 'it' ? contractMeta.it : contractMeta.en}`}
+            {isSingleMatch
+              ? `${t.singlePrefix ?? 'Singola'} · ${st.locale === 'it' ? contractMeta.it : contractMeta.en}`
+              : `Mano ${view.handNumber}/${view.totalHands} · ${st.locale === 'it' ? contractMeta.it : contractMeta.en}`}
           </button>
         </div>
 
         <div className="hud-right">
+          <button
+            type="button"
+            className="hud-stemma"
+            aria-label={panoramic ? 'Riduci tavolo panoramico' : 'Tavolo panoramico'}
+            aria-pressed={panoramic}
+            onClick={() => setPanoramic((p) => !p)}
+          >
+            {panoramic ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+            <span className="stemma-dot" aria-hidden="true" />
+          </button>
           <button
             type="button"
             className="hud-stemma"
@@ -549,9 +770,7 @@ export function GameTable() {
 
       {/* Oval / Circular Casino Table Stage */}
       <main className="casino-stage">
-        <div className="casino-oval-felt" aria-hidden="true">
-          <span className="clockwise-hint">↻ Senso orario</span>
-        </div>
+        <div className="casino-oval-felt" aria-hidden="true" />
 
         {/* Opponent Seats Positioned Around the Circle */}
         <section className="oval-seats-layer" aria-label="Giocatori intorno al tavolo">
@@ -569,14 +788,15 @@ export function GameTable() {
                 durationMs={act?.durationMs ?? view.rules.turnTimeoutSec * 1000}
                 openedLabel={t.opened ?? 'APERTO'}
                 closedLabel={t.closed ?? 'NON APERTO'}
+                color={SEAT_COLORS[position]}
               />
             );
           })}
         </section>
 
-        {/* Center Arena: Large Opened Melds Front-and-Center + Compact Tucked Side Piles */}
+        {/* Center Arena: Dynamic Zero-Scroll Opened Melds + Compact Tucked Side Piles */}
         <div className="oval-center">
-          {/* Live Last Move Action Feed */}
+          {/* Live Last Move Action Feed (player only) */}
           {st.lastTableAction && !view.players.some(p => p.isBot && p.id === st.lastTableAction?.playerId) && (
             <div className="action-feed-pill" aria-live="polite">
               🎯 {st.lastTableAction.summary}
@@ -584,28 +804,49 @@ export function GameTable() {
           )}
 
           <div className="oval-board-grid">
-            {/* Prominent Front-and-Center Opened Melds */}
-            <div className={`melds-showcase ${moving.length && inPlayStep && !lockedAfterOpen ? 'table-ready' : ''}`}
+            {/* Prominent Front-and-Center Dynamic Zero-Scroll Melds */}
+            <div
+              ref={showcaseRef}
+              className={`melds-showcase ${meldLayout.cardW < 36 ? 'meld-compact' : ''} ${moving.length && inPlayStep && !lockedAfterOpen ? 'table-ready' : ''}`}
               aria-label="Combinazioni sul tavolo"
-              onDragOver={e => { if (draggedCardId) e.preventDefault(); }}
-              onDrop={e => {
+              style={{
+                '--meld-card-w': `${meldLayout.cardW}px`,
+                '--meld-card-h': `${meldLayout.cardH}px`,
+                gap: `${meldLayout.gap}px`
+              } as React.CSSProperties}
+              onDragOver={(e) => {
+                if (!draggedCardId) return;
+                e.preventDefault();
+                const mid = (e.target as Element).closest<HTMLElement>('[data-meld-id]')?.dataset.meldId ?? null;
+                setHoveredMeldId((prev) => (prev === mid ? prev : mid));
+              }}
+              onDragLeave={(e) => {
+                if (e.currentTarget === e.target) setHoveredMeldId(null);
+              }}
+              onDrop={(e) => {
                 e.preventDefault();
                 if (draggedCardId) dropOnTable(draggedCardId, e.target as Element);
                 setDraggedCardId(null);
-              }}>
+                setHoveredMeldId(null);
+              }}
+            >
               {moving.length >= 2 && inPlayStep && !lockedAfterOpen && (
                 <div className="drop-caption">{view.viewerHasOpened ? 'Cala' : 'Apri'} · {moving.length} carte</div>
               )}
               {view.tableMelds.length === 0 ? (
                 <div className="melds-empty-hint">
                   <div className="contract-hint-pill">
-                    {t.openingRequired} {t.hand} {view.handNumber}:{' '}
+                    {t.openingRequired} {isSingleMatch ? (t.singlePrefix ?? 'Singola') : `${t.hand} ${view.handNumber}`}:{' '}
                     <strong>{st.locale === 'it' ? contractMeta.descIt : contractMeta.descEn}</strong>
                   </div>
                 </div>
               ) : (
-                view.tableMelds.map((m) => {
+                view.tableMelds.map((m, idx) => {
                   const owner = view.players.find((p) => p.id === m.ownerId)?.name ?? '';
+                  const ownerColor = playerColorMap.get(m.ownerId) ?? '#fbbf24';
+                  const kindLbl = meldKindLabel(m.kind, m.cards.length);
+                  const isDragCompatible = compatibleDragMeldIds.has(m.id);
+                  const isDragHovered = hoveredMeldId === m.id && isDragCompatible;
                   const isAttachTarget =
                     view.viewerHasOpened &&
                     !lockedAfterOpen &&
@@ -615,26 +856,29 @@ export function GameTable() {
                       (st.selectedIds.includes(a.cardId) || (st.selectedIds.length === 0 && !a.card.isJoker))
                     ) ||
                       possibleSwaps.some((s) => s.meldId === m.id));
+                  const step = meldLayout.steps[idx] ?? Math.round(meldLayout.cardW * 0.48);
+                  const overlap = step - meldLayout.cardW;
                   return (
                     <div
                       key={m.id}
                       data-meld-id={m.id}
-                      className={`meld-group ${isAttachTarget ? 'attachable' : ''}`}
+                      className={`meld-group ${isAttachTarget ? 'attachable' : ''} ${isDragCompatible ? 'drag-compatible' : ''} ${isDragHovered ? 'drag-target' : ''}`}
+                      style={{ '--meld-overlap': `${overlap}px` } as React.CSSProperties}
                       onClick={() => handleMeldClick(m)}
                       role="button"
                       tabIndex={0}
                       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') handleMeldClick(m); }}
-                      aria-label={`Combinazione di ${owner}`}
+                      aria-label={`Combinazione di ${owner} (${kindLbl})`}
+                      title={`${owner} · ${kindLbl}`}
                     >
-                      <div className="meld-header-row">
-                        <span className="meld-owner">
-                          {owner.split(' ')[0]} • {m.kind === 'PAIR' ? 'Coppia' : m.kind === 'SET' ? 'Tris/Poker' : 'Scala'}
-                        </span>
-                        {isAttachTarget && <span className="meld-attach-badge">+ Lega qui</span>}
-                      </div>
+                      <span
+                        className="meld-owner-pip"
+                        style={{ backgroundColor: ownerColor }}
+                        aria-hidden="true"
+                      />
                       <div className="meld-cards">
                         {m.cards.map((slot) => (
-                          <CardView key={slot.card.id} card={slot.card} meld colorblind={st.colorblind} />
+                          <CardView key={slot.card.id} card={slot.card} meld staticFace colorblind={st.colorblind} />
                         ))}
                       </div>
                     </div>
@@ -775,7 +1019,7 @@ export function GameTable() {
         )}
 
         {/* Player Cards Strip */}
-        <div className="hand-scroll" onDragEnd={() => setDraggedCardId(null)}>
+        <div className="hand-scroll" onDragEnd={() => { setDraggedCardId(null); setHoveredMeldId(null); }}>
           <div className="hand-cards-strip"
             onTouchStart={e => {
               suppressClick.current = null;
@@ -804,6 +1048,9 @@ export function GameTable() {
               }
               d.preview.style.left = t.clientX + 'px';
               d.preview.style.top = t.clientY + 'px';
+              const under = document.elementFromPoint(t.clientX, t.clientY);
+              const mid = under?.closest<HTMLElement>('[data-meld-id]')?.dataset.meldId ?? null;
+              setHoveredMeldId((prev) => (prev === mid ? prev : mid));
             }}
             onTouchCancel={() => finishTouch()}
             onTouchEnd={e => finishTouch(e.changedTouches[0])}>
@@ -987,6 +1234,106 @@ export function GameTable() {
         </p>
       </dialog>
 
+      {/* Magnified Meld Inspection Overlay (non-blocking, closes on backdrop click or Escape) */}
+      {inspectedMeld && (() => {
+        const owner = view.players.find((p) => p.id === inspectedMeld.ownerId)?.name ?? '';
+        const ownerColor = playerColorMap.get(inspectedMeld.ownerId) ?? '#fbbf24';
+        const kindLbl = meldKindLabel(inspectedMeld.kind, inspectedMeld.cards.length);
+        const extHints = getMeldExtensionHints(inspectedMeld);
+        const myAtts =
+          inPlayStep && view.viewerHasOpened && !lockedAfterOpen
+            ? possibleAttachments.filter((a) => a.meldId === inspectedMeld.id)
+            : [];
+        const mySwaps =
+          inPlayStep && view.viewerHasOpened && !lockedAfterOpen
+            ? possibleSwaps.filter((s) => s.meldId === inspectedMeld.id)
+            : [];
+        return (
+          <div
+            className="meld-inspect-backdrop"
+            onClick={() => setInspectedMeldId(null)}
+            role="presentation"
+          >
+            <div
+              className="meld-inspect-panel glass-panel"
+              role="dialog"
+              aria-label={`Dettaglio combinazione di ${owner}`}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="meld-inspect-header">
+                <div className="meld-inspect-title">
+                  <span className="meld-owner-dot-lg" style={{ backgroundColor: ownerColor }} />
+                  <strong>{owner}</strong>
+                  <span className="badge badge-muted">{kindLbl} ({inspectedMeld.cards.length})</span>
+                </div>
+                <button
+                  type="button"
+                  className="hud-back-btn"
+                  aria-label="Chiudi dettaglio"
+                  onClick={() => setInspectedMeldId(null)}
+                >
+                  <X size={15} />
+                </button>
+              </div>
+              <div className="meld-inspect-cards">
+                {inspectedMeld.cards.map((slot) => (
+                  <CardView key={slot.card.id} card={slot.card} staticFace colorblind={st.colorblind} />
+                ))}
+              </div>
+              {extHints.length > 0 && (
+                <div className="meld-inspect-hints">
+                  <span>Posizioni compatibili:</span>
+                  {extHints.map((h) => (
+                    <span key={h} className="badge badge-emerald">+ {h}</span>
+                  ))}
+                </div>
+              )}
+              {(myAtts.length > 0 || mySwaps.length > 0) && (
+                <div className="meld-inspect-actions">
+                  {myAtts.slice(0, 4).map((a) => (
+                    <button
+                      key={`${a.meldId}:${a.cardId}`}
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => {
+                        st.dispatchGameAction({
+                          type: 'ATTACH_CARDS',
+                          playerId: view.viewerId,
+                          meldId: a.meldId,
+                          cardIds: [a.cardId]
+                        });
+                        setInspectedMeldId(null);
+                      }}
+                    >
+                      Lega {formatCard(a.card)}
+                    </button>
+                  ))}
+                  {mySwaps.slice(0, 2).map((s) => (
+                    <button
+                      key={`${s.meldId}:${s.jokerCardId}:${s.replacementCardId}`}
+                      type="button"
+                      className="btn btn-gold"
+                      onClick={() => {
+                        st.dispatchGameAction({
+                          type: 'REPLACE_JOKER',
+                          playerId: view.viewerId,
+                          meldId: s.meldId,
+                          jokerCardId: s.jokerCardId,
+                          replacementCardId: s.replacementCardId
+                        });
+                        setInspectedMeldId(null);
+                      }}
+                    >
+                      Scambia Jolly con {formatCard(s.card)}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Hand End / Match End Overlay Banner */}
       {(view.phase === 'HAND_END' || view.phase === 'MATCH_END') && view.lastHandSummary && (
         <div
@@ -1006,7 +1353,11 @@ export function GameTable() {
           aria-label="Riepilogo mano"
         >
           <div className="glass-panel hand-end-panel" style={{ width: 'min(520px, 100%)', padding: '1.25rem' }}>
-            <div className="summary-label">♛ {contractMeta.it} · Mano {view.handNumber} di {view.totalHands}</div>
+            <div className="summary-label">
+              {isSingleMatch
+                ? `♛ PARTITA SINGOLA · Apertura estratta: ${contractMeta.it}`
+                : `♛ ${contractMeta.it} · Mano ${view.handNumber} di ${view.totalHands}`}
+            </div>
             <h2 style={{ margin: '0 0 0.25rem', color: '#fbbf24' }}>
               {view.phase === 'MATCH_END'
                 ? `🏆 Vince ${view.players.find((p) => p.id === view.winnerId)?.name ?? '—'}!`
@@ -1035,7 +1386,13 @@ export function GameTable() {
                   .map((e) => (
                     <tr key={e.playerId}>
                       <td><strong>{e.name}</strong></td>
-                      <td>{e.playerId === view.lastHandSummary?.closerId ? 'Chiusura' : e.opened ? 'Sì' : 'No'}</td>
+                      <td>
+                        {e.playerId === view.lastHandSummary?.closerId
+                          ? e.closedInHand ? 'In mano ×2' : 'Chiusura'
+                          : e.opened
+                            ? 'Sì'
+                            : view.contract === 'HAND_CLOSE' ? 'No' : 'No (+50)'}
+                      </td>
                       <td style={{ color: e.deltaPoints <= 0 ? '#4edea3' : '#fda4af', fontWeight: 700 }}>
                         {e.deltaPoints > 0 ? `+${e.deltaPoints}` : e.deltaPoints}
                       </td>
@@ -1045,26 +1402,50 @@ export function GameTable() {
               </tbody>
             </table>
             <div className="cta-row" style={{ justifyContent: 'flex-end' }}>
-              <button type="button" className="btn btn-ghost" onClick={() => st.quitToLobby()}>
-                Lobby
-              </button>
-              {view.phase === 'HAND_END' && !st.isOnlineMatch && (
-                <button
-                  type="button"
-                  className="btn btn-gold"
-                  onClick={() => st.dispatchGameAction({ type: 'START_NEXT_HAND' })}
-                >
-                  Inizia Mano {view.handNumber + 1} →
-                </button>
-              )}
-              {view.phase === 'MATCH_END' && (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => st.startOfflineMatch({ quick: view.totalHands === 4 })}
-                >
-                  Rivincita
-                </button>
+              {isSingleMatch ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-gold"
+                    onClick={() => st.rematchSingleSameContract(view.contract)}
+                  >
+                    Rivincita con stessa apertura
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => st.startSingleMatchExtraction({ skipConfirm: true })}
+                  >
+                    Nuova apertura casuale
+                  </button>
+                  <button type="button" className="btn btn-ghost" onClick={() => st.quitToLobby()}>
+                    Torna alla lobby
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button type="button" className="btn btn-ghost" onClick={() => st.quitToLobby()}>
+                    Lobby
+                  </button>
+                  {view.phase === 'HAND_END' && !st.isOnlineMatch && (
+                    <button
+                      type="button"
+                      className="btn btn-gold"
+                      onClick={() => st.dispatchGameAction({ type: 'START_NEXT_HAND' })}
+                    >
+                      Inizia Mano {view.handNumber + 1} →
+                    </button>
+                  )}
+                  {view.phase === 'MATCH_END' && (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => st.startOfflineMatch({ quick: view.totalHands === 4 })}
+                    >
+                      Rivincita
+                    </button>
+                  )}
+                </>
               )}
             </div>
           </div>

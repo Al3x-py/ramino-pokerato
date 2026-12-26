@@ -2564,3 +2564,519 @@ html[data-theme='light'] .field select {
 .buy-banner {
   bottom: calc(152px + env(safe-area-inset-bottom, 0px));
 }
+
+/* ==================== v1.3 DYNAMIC ZERO-SCROLL TABLE, MAGNIFICATION, PANORAMIC & SINGLE MATCH ==================== */
+
+/* Compact Opponent Mini-Deck + Numeric Counter */
+.opp-mini-deck {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.22rem;
+  flex-shrink: 0;
+  margin-left: 0.18rem;
+}
+
+.opp-mini-deck.active {
+  transform: scale(1.06);
+}
+
+.opp-mini-stack {
+  position: relative;
+  width: 24px;
+  height: 30px;
+  display: inline-block;
+}
+
+.opp-mini-card {
+  position: absolute;
+  width: 19px;
+  height: 27px;
+  border-radius: 3px;
+  border: 1px solid rgba(251, 191, 36, 0.72);
+  object-fit: cover;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.48);
+}
+
+.opp-mini-card.back-2 { top: 0; left: 0; opacity: 0.65; }
+.opp-mini-card.back-1 { top: 1.5px; left: 2.5px; opacity: 0.85; }
+.opp-mini-card.front { top: 3px; left: 5px; }
+
+.opp-mini-count {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: rgba(5, 28, 20, 0.94);
+  border: 1.5px solid rgba(251, 191, 36, 0.75);
+  color: #fde68a;
+  font-size: 0.62rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.seat-color-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-right: 4px;
+  vertical-align: middle;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+
+/* Reclaim space by keeping oval borders tight and removing excess chrome */
+.casino-oval-felt {
+  border-width: 2px;
+}
+
+.melds-showcase {
+  overflow: hidden !important;
+  align-content: center;
+  justify-content: center;
+  padding: 4px 5px !important;
+  height: 100%;
+  width: 100%;
+  align-self: stretch;
+}
+
+/* Dynamic JS-sized meld cards with smooth, lightweight transitions */
+.melds-showcase .meld-group {
+  position: relative;
+  padding: 3px 3px 3px 3px !important;
+  border-radius: 8px;
+  gap: 0;
+  border: 1.5px solid rgba(251, 191, 36, 0.28);
+  background: rgba(4, 20, 14, 0.62);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.26);
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+  min-block-size: 0 !important;
+  flex: 0 0 auto;
+}
+
+.melds-showcase .meld-owner-pip {
+  position: absolute;
+  top: -3px;
+  left: -3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid #062118;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+  z-index: 6;
+  pointer-events: none;
+}
+
+.melds-showcase .meld-cards {
+  display: flex;
+  align-items: center;
+}
+
+.melds-showcase .meld-cards > * + * {
+  margin-left: var(--meld-overlap, -14px) !important;
+}
+
+.melds-showcase .playing-card.meld-card {
+  width: var(--meld-card-w, 52px) !important;
+  height: var(--meld-card-h, 72px) !important;
+  padding: 2px 3px !important;
+  border-radius: max(4px, calc(var(--meld-card-w, 52px) * 0.12)) !important;
+  min-block-size: 0 !important;
+  min-inline-size: 0 !important;
+  border-width: 1px;
+  pointer-events: none;
+}
+
+.melds-showcase .playing-card.meld-card .card-corner {
+  font-size: clamp(9px, calc(var(--meld-card-w, 52px) * 0.27), 16px) !important;
+  line-height: 0.94;
+}
+
+.melds-showcase .playing-card.meld-card .card-center-suit {
+  font-size: clamp(11px, calc(var(--meld-card-w, 52px) * 0.38), 26px) !important;
+}
+
+.melds-showcase.meld-compact .playing-card.meld-card .card-corner:not(:first-child) {
+  display: none;
+}
+
+.melds-showcase.meld-compact .playing-card.meld-card .card-center-suit {
+  inset: auto 2px 2px auto;
+  font-size: clamp(9px, calc(var(--meld-card-w, 52px) * 0.32), 14px) !important;
+  opacity: 0.72;
+}
+
+.melds-showcase .meld-group.attachable {
+  border-color: rgba(78, 222, 163, 0.85);
+  box-shadow: 0 0 10px rgba(78, 222, 163, 0.34);
+}
+
+.melds-showcase .meld-group.drag-compatible {
+  border-color: #fbbf24;
+  background: rgba(251, 191, 36, 0.14);
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.42);
+}
+
+.melds-showcase .meld-group.drag-target {
+  transform: scale(1.08);
+  z-index: 18;
+  border-color: #4edea3;
+  background: rgba(16, 185, 129, 0.26);
+  box-shadow: 0 0 18px rgba(78, 222, 163, 0.58);
+}
+
+/* Smart Magnification Dialog */
+.meld-inspect-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 68;
+  background: rgba(2, 12, 9, 0.62);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.75rem;
+}
+
+.meld-inspect-panel {
+  width: min(640px, 96vw);
+  max-height: 90dvh;
+  overflow-y: auto;
+  padding: 0.85rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  border-color: rgba(251, 191, 36, 0.65);
+}
+
+.meld-inspect-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.meld-inspect-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.96rem;
+  color: #fef3c7;
+}
+
+.meld-owner-dot-lg {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.meld-inspect-cards {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0;
+}
+
+.meld-inspect-cards .playing-card {
+  width: 58px;
+  height: 82px;
+  pointer-events: none;
+}
+
+.meld-inspect-hints,
+.meld-inspect-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  font-size: 0.78rem;
+  color: #cbd5e1;
+}
+
+/* Panoramic Table Mode (works everywhere including iPhone Safari without Fullscreen API) */
+.table-shell.panoramic .oval-seat .seat-stats,
+.table-shell.panoramic .oval-seat .seat-card-info .badge {
+  display: none !important;
+}
+
+.table-shell.panoramic .seat-card {
+  padding: 0.12rem 0.28rem !important;
+  max-width: 120px !important;
+}
+
+.table-shell.panoramic .clock-avatar {
+  width: 24px !important;
+  height: 24px !important;
+}
+
+.table-shell.panoramic .clock-avatar > svg:first-child {
+  width: 20px !important;
+  height: 20px !important;
+}
+
+.table-shell.panoramic .opp-mini-stack {
+  display: none;
+}
+
+.table-shell.panoramic .casino-oval-felt {
+  inset: 2px 4px 2px !important;
+}
+
+.table-shell.panoramic .oval-center {
+  padding: 36px 82px 2px !important;
+}
+
+@media (max-width: 767px) and (orientation: portrait) {
+  .table-shell.panoramic .oval-center {
+    padding: 4px 4px 2px !important;
+  }
+}
+
+.table-shell.panoramic .oval-board-grid {
+  grid-template-columns: minmax(0, 1fr) 84px !important;
+  gap: 0.25rem !important;
+  align-items: stretch !important;
+}
+
+.table-shell.panoramic .side-piles-dock {
+  flex-direction: column !important;
+  padding: 0.18rem !important;
+  gap: 0.2rem !important;
+}
+
+.table-shell.panoramic .pile-btn .playing-card.small,
+.table-shell.panoramic .discard-empty {
+  width: 32px !important;
+  height: 44px !important;
+}
+
+.table-shell.panoramic .pile-label {
+  font-size: 0.5rem !important;
+}
+
+.table-shell.panoramic .hand-dock {
+  padding: 0.1rem 0.35rem 0.12rem !important;
+  gap: 0.08rem !important;
+}
+
+.table-shell.panoramic .hand-dock .hand-scroll {
+  min-height: 68px !important;
+  padding: 8px 4px 2px !important;
+}
+
+.table-shell.panoramic .hand-dock .hand-cards-strip > .playing-card {
+  width: 44px !important;
+  height: 60px !important;
+}
+
+/* Single Match Extraction Screen */
+.single-extraction-screen {
+  padding: 1rem;
+}
+
+.extraction-card {
+  width: min(540px, 94vw);
+  padding: clamp(1rem, 2.5vw, 1.8rem);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.7rem;
+  border: 2px solid rgba(251, 191, 36, 0.55);
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.58), 0 0 36px rgba(251, 191, 36, 0.18);
+}
+
+.extraction-eyebrow {
+  font-size: 0.72rem;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: #fde68a;
+  font-weight: 800;
+}
+
+.extraction-subtitle {
+  font-size: 0.85rem;
+  color: #a7f3d0;
+  margin-top: -0.35rem;
+}
+
+.extraction-title {
+  margin: 0;
+  font-family: Georgia, serif;
+  font-size: clamp(1.5rem, 4.5vw, 2.4rem);
+  color: #fbbf24;
+  letter-spacing: 0.04em;
+  transition: transform 0.22s ease, opacity 0.16s ease;
+}
+
+.extraction-card.spinning .extraction-title {
+  opacity: 0.78;
+}
+
+.extraction-card.settled .extraction-title {
+  transform: scale(1.04);
+  text-shadow: 0 0 24px rgba(251, 191, 36, 0.45);
+}
+
+.extraction-cards-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.28rem;
+  padding: 0.35rem 0;
+  max-width: 100%;
+}
+
+.extraction-card-slot.with-gap {
+  margin-left: 0.65rem;
+}
+
+.extraction-cards-row .playing-card {
+  width: 56px;
+  height: 80px;
+  pointer-events: none;
+}
+
+.extraction-cards-row .playing-card > .card-corner:not(:first-child) {
+  display: none;
+}
+
+.seat-deck-row {
+  display: flex;
+  justify-content: center;
+  margin-top: 2px;
+}
+
+.seat-north .seat-card {
+  flex-direction: row !important;
+  align-items: center;
+  gap: 0.35rem;
+  max-width: 196px !important;
+}
+
+.seat-north .seat-deck-row {
+  margin-top: 0;
+}
+
+.table-shell.panoramic .seat-deck-row {
+  display: none;
+}
+
+.extraction-desc {
+  margin: 0;
+  font-size: 0.9rem;
+  color: #e6f2ec;
+  max-width: 38ch;
+  line-height: 1.35;
+}
+
+.extraction-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.6rem;
+  margin-top: 0.25rem;
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .extraction-card {
+    padding: 0.75rem 1.2rem;
+    gap: 0.42rem;
+  }
+  .extraction-title {
+    font-size: 1.5rem;
+  }
+  .extraction-cards-row .playing-card {
+    width: 50px;
+    height: 70px;
+  }
+  .extraction-desc {
+    font-size: 0.8rem;
+  }
+  /* Compact lobby hero buttons so all 3 fit inside 852x393 landscape */
+  .hero-card {
+    gap: 8px !important;
+    padding: 12px !important;
+  }
+  .hero-card .cta-row {
+    gap: 6px !important;
+  }
+  .hero-card .btn {
+    min-height: 36px !important;
+    padding: 6px 10px !important;
+    font-size: 13px !important;
+  }
+  /* Tighter opponent cards without fans */
+  .table-shell .oval-center {
+    padding: 46px 136px 2px !important;
+  }
+  .table-shell .oval-seat:not(.seat-north) .seat-card {
+    max-width: 126px !important;
+  }
+  .table-shell .oval-board-grid {
+    grid-template-columns: minmax(0, 1fr) 98px !important;
+    gap: 0.28rem !important;
+  }
+  .table-shell .side-piles-dock {
+    padding: 0.16rem 0.22rem !important;
+    gap: 0.24rem !important;
+  }
+}
+
+/* Reclaim space on desktop since opponent fans are now compact mini-decks */
+@media (min-width: 768px) and (min-height: 501px) {
+  .oval-center {
+    padding: 68px 218px 14px !important;
+  }
+  .seat-card {
+    max-width: 205px;
+  }
+  .casino-oval-felt {
+    inset: 14px 44px 12px;
+  }
+}
+
+@media (max-width: 767px) and (orientation: portrait) {
+  .oval-seats-layer .seat-card-top {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .opp-mini-stack {
+    width: 18px;
+    height: 22px;
+  }
+  .opp-mini-card {
+    width: 14px;
+    height: 20px;
+  }
+  .opp-mini-card.back-1 { left: 1.5px; }
+  .opp-mini-card.front { left: 3px; }
+  .oval-board-grid {
+    display: flex;
+    flex-direction: column;
+  }
+  .side-piles-dock {
+    flex-direction: row;
+    margin-bottom: 2px;
+    padding: 0.22rem 0.5rem;
+  }
+}
+
+.single-match-cta {
+  border-color: rgba(251, 191, 36, 0.55) !important;
+  color: #fde68a !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .melds-showcase .meld-group,
+  .extraction-title {
+    transition: none !important;
+  }
+}

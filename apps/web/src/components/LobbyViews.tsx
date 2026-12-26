@@ -43,7 +43,7 @@ export function HomeLobbyView() {
           <div className="hero-badges" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
             <span className="badge badge-gold">8 Aperture di Poker</span>
             <span className="badge badge-emerald">Regola COMPRO! 7,5s</span>
-            <span className="badge badge-muted">Zero Pubblicità • Offline & Online</span>
+            <span className="badge badge-muted">v1.3 • Offline & Online</span>
           </div>
           <h1 className="hero-title">Ramino Pokerato</h1>
           <p className="hero-subtitle">
@@ -65,9 +65,18 @@ export function HomeLobbyView() {
             >
               <Sparkles size={17} /> Partita Veloce (4 Mani)
             </button>
+            <button
+              type="button"
+              className="btn btn-ghost single-match-cta"
+              onClick={() => st.startSingleMatchExtraction()}
+            >
+              🎲 Partita Singola (1 Mano)
+            </button>
             {st.localGame && st.localGame.phase !== 'MATCH_END' && (
               <button type="button" className="btn btn-ghost" onClick={() => st.resumeSavedMatch()}>
-                Riprendi Mano {st.localGame.handNumber}/{st.localGame.rules.totalHands}
+                {st.localGame.rules.isSingleMatch || st.localGame.rules.totalHands === 1
+                  ? `Riprendi Singola · ${CONTRACT_LABELS[st.localGame.rules.handContracts[0] ?? 'PAIR'].it}`
+                  : `Riprendi Mano ${st.localGame.handNumber}/${st.localGame.rules.totalHands}`}
               </button>
             )}
           </div>
