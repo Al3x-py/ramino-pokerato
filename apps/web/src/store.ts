@@ -5,13 +5,26 @@ import type {
   ChatMessage,
   DifficultyMode,
   Locale,
+  MatchRewardSummary,
   OpeningContract,
   PlayingCard,
+  PlayerWalletState,
   QuickEmote,
   RoomPlayerSummary,
   RulesConfig,
   SerializedGameAction,
   ServerToClientMessage
+} from '@ramino/shared';
+import {
+  CASINO_TABLES,
+  computeMatchSettlement,
+  FREE_BONUS_CHIPS,
+  getCasinoTableById,
+  getFreeBonusStatus,
+  getLevelFromTrophies,
+  getLevelWinBonus,
+  INITIAL_WALLET_STATE,
+  normalizeWallet
 } from '@ramino/shared';
 import {
   applyAction,
@@ -144,6 +157,9 @@ interface AppState {
   savedPresets: RulesConfig[];
   selectedBotIds: string[];
   botElos: Record<string, { elo: number; wins: number; games: number }>;
+  wallet: PlayerWalletState;
+  activeMatchStake: { tableId: string; entryFee: number; matchId: string | null } | null;
+  lastMatchReward: MatchRewardSummary | null;
   stats: PersonalStats;
   replays: ReplayRecord[];
   tournament: { size: 8 | 16; matches: TournamentMatch[]; championName: string | null } | null;
@@ -177,6 +193,9 @@ interface AppState {
   saveCustomRules: (rules: RulesConfig, saveAsPreset?: boolean) => void;
   refreshAdaptiveOpponents: (count?: number) => void;
   toggleBotOpponent: (botId: string) => void;
+  claimFreeChips: () => boolean;
+  selectCasinoTable: (tableId: string) => boolean;
+  cancelPendingMatch: () => void;
   pendingMatch: MatchOptions | null;
   singleExtraction: SingleExtractionState | null;
   dealMatch: () => void;
@@ -380,6 +399,9 @@ export const useGameStore = create<AppState>()(
       savedPresets: [],
       selectedBotIds: selectOpponents({ playerElo: 1320, count: 3, mode: 'ADAPTIVE', seed: 42 }).map((x) => x.bot.id),
       botElos: {},
+      wallet: { ...INITIAL_WALLET_STATE },
+      activeMatchStake: null,
+      lastMatchReward: null,
       stats: INITIAL_STATS,
       replays: [],
       tournament: null,
@@ -462,23 +484,118 @@ export const useGameStore = create<AppState>()(
         });
       },
 
+      claimFreeChips: () => {
+        const st = get();
+        const status = getFreeBonusStatus(st.wallet.lastFreeClaimAt);
+        if (!status.ready) return false;
+        playTone('buy', st.soundOn);
+        haptic([20, 35, 20], st.hapticsOn);
+        set({
+          wallet: {
+            ...st.wallet,
+            chips: st.wallet.chips + FREE_BONUS_CHIPS,
+            lastFreeClaimAt: Date.now()
+          }
+        });
+        st.setToast(`🎁 +${FREE_BONUS_CHIPS} Fiche bonus riscosse! Prossimo tra 4 ore.`);
+        return true;
+      },
+
+      selectCasinoTable: (tableId) => {
+        const st = get();
+        const table = getCasinoTableById(tableId);
+        const level = getLevelFromTrophies(st.wallet.trophies).level;
+        if (level < table.minLevel) {
+          playTone('error', st.soundOn);
+          st.setToast(`🔒 ${table.nameIt} si sblocca al Livello ${table.minLevel}!`);
+          return false;
+        }
+        const picks = selectOpponents({
+          playerElo: table.targetBotElo,
+          count: 3,
+          mode: st.difficulty,
+          seed: Date.now()
+        });
+        set({
+          wallet: { ...st.wallet, selectedTableId: table.id },
+          selectedBotIds: picks.map((p) => p.bot.id)
+        });
+        if (st.wallet.chips < table.entryFee) {
+          st.setToast(`${table.nameIt} selezionato — fiche basse (${st.wallet.chips}/${table.entryFee})`);
+        } else {
+          st.setToast(`Tavolo attivo: ${table.badge} ${table.nameIt} (${table.entryFee} fiche)`);
+        }
+        return true;
+      },
+
+      cancelPendingMatch: () => {
+        const st = get();
+        const stake = st.activeMatchStake;
+        const shouldRefund = Boolean(stake && !stake.matchId);
+        set({
+          pendingMatch: null,
+          activeMatchStake: null,
+          wallet: shouldRefund && stake
+            ? {
+                ...st.wallet,
+                chips: st.wallet.chips + stake.entryFee,
+                totalChipsSpent: Math.max(0, st.wallet.totalChipsSpent - stake.entryFee)
+              }
+            : st.wallet
+        });
+        if (shouldRefund && stake) {
+          st.setToast(`Partita annullata: +${stake.entryFee} fiche rimborsate`);
+        }
+      },
+
       pendingMatch: null,
       singleExtraction: null,
       startOfflineMatch: (opts) => {
-        const { localGame, pendingMatch } = get();
+        const st = get();
+        const { localGame, pendingMatch } = st;
         if (pendingMatch) return;
         if (localGame && localGame.phase !== 'MATCH_END' &&
             !window.confirm('Hai una partita in corso. Sostituirla con una nuova?')) return;
-        set({ pendingMatch: opts, singleExtraction: null });
+        const table = getCasinoTableById(st.wallet.selectedTableId);
+        if (st.wallet.chips < table.entryFee) {
+          playTone('error', st.soundOn);
+          st.setToast(`Fiche insufficienti per ${table.nameIt} (${table.entryFee} fiche). Riscuoti il bonus 4h o scegli un tavolo più basso!`);
+          return;
+        }
+        set({
+          wallet: {
+            ...st.wallet,
+            chips: st.wallet.chips - table.entryFee,
+            totalChipsSpent: st.wallet.totalChipsSpent + table.entryFee
+          },
+          activeMatchStake: { tableId: table.id, entryFee: table.entryFee, matchId: null },
+          lastMatchReward: null,
+          pendingMatch: opts,
+          singleExtraction: null
+        });
       },
       startSingleMatchExtraction: (opts) => {
-        const { localGame } = get();
+        const st = get();
+        const { localGame } = st;
         if (!opts?.skipConfirm && localGame && localGame.phase !== 'MATCH_END' &&
             !window.confirm('Hai una partita in corso. Sostituirla con una nuova?')) return;
+        const table = getCasinoTableById(st.wallet.selectedTableId);
+        if (st.wallet.chips < table.entryFee) {
+          playTone('error', st.soundOn);
+          st.setToast(`Fiche insufficienti per ${table.nameIt} (${table.entryFee} fiche). Riscuoti il bonus 4h o scegli un tavolo più basso!`);
+          return;
+        }
         clearTimers();
         const seed = `rms-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
         const contract = drawSingleMatchContract(seed);
         set({
+          wallet: {
+            ...st.wallet,
+            chips: st.wallet.chips - table.entryFee,
+            totalChipsSpent: st.wallet.totalChipsSpent + table.entryFee
+          },
+          activeMatchStake: { tableId: table.id, entryFee: table.entryFee, matchId: null },
+          lastMatchReward: null,
           singleExtraction: {
             seed,
             contract,
@@ -506,10 +623,24 @@ export const useGameStore = create<AppState>()(
         });
       },
       rematchSingleSameContract: (contract) => {
+        const st = get();
+        const table = getCasinoTableById(st.wallet.selectedTableId);
+        if (st.wallet.chips < table.entryFee) {
+          playTone('error', st.soundOn);
+          st.setToast(`Fiche insufficienti per ${table.nameIt} (${table.entryFee} fiche). Riscuoti il bonus 4h o scegli un tavolo più basso!`);
+          return;
+        }
         clearTimers();
         const seed = `rms-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-        const rules = createSingleMatchRules(contract, get().customRules);
+        const rules = createSingleMatchRules(contract, st.customRules);
         set({
+          wallet: {
+            ...st.wallet,
+            chips: st.wallet.chips - table.entryFee,
+            totalChipsSpent: st.wallet.totalChipsSpent + table.entryFee
+          },
+          activeMatchStake: { tableId: table.id, entryFee: table.entryFee, matchId: null },
+          lastMatchReward: null,
           singleExtraction: null,
           pendingMatch: {
             singleContract: contract,
@@ -521,7 +652,21 @@ export const useGameStore = create<AppState>()(
         });
       },
       cancelSingleExtraction: () => {
-        set({ singleExtraction: null, screen: 'LOBBY' });
+        const st = get();
+        const stake = st.activeMatchStake;
+        const shouldRefund = Boolean(stake && !stake.matchId);
+        set({
+          singleExtraction: null,
+          activeMatchStake: null,
+          screen: 'LOBBY',
+          wallet: shouldRefund && stake
+            ? {
+                ...st.wallet,
+                chips: st.wallet.chips + stake.entryFee,
+                totalChipsSpent: Math.max(0, st.wallet.totalChipsSpent - stake.entryFee)
+              }
+            : st.wallet
+        });
       },
       dealMatch: () => {
         const pending = get().pendingMatch;
@@ -560,6 +705,9 @@ export const useGameStore = create<AppState>()(
         botCtxMap.clear();
         set({
           pendingMatch: null,
+          activeMatchStake: st.activeMatchStake
+            ? { ...st.activeMatchStake, matchId: game.matchId }
+            : { tableId: st.wallet.selectedTableId, entryFee: 0, matchId: game.matchId },
           turnStartedAt: Date.now(),
           localGame: game,
           groups: [],
@@ -781,6 +929,8 @@ export const useGameStore = create<AppState>()(
         let offlineElo = st.offlineElo;
         const botElos = { ...st.botElos };
         let replays = st.replays;
+        let nextWallet = st.wallet;
+        let nextMatchReward = st.lastMatchReward;
 
         // Track daily progress & stats on transitions
         const today = todayKey();
@@ -858,6 +1008,28 @@ export const useGameStore = create<AppState>()(
           }
 
           const winnerName = nextGame.players.find((p) => p.id === nextGame.winnerId)?.name ?? '—';
+          const sortedStanding = nextGame.players
+            .slice()
+            .sort((a, b) => {
+              if (a.eliminated !== b.eliminated) return a.eliminated ? 1 : -1;
+              return a.totalScore - b.totalScore;
+            });
+          const placement = Math.max(1, sortedStanding.findIndex((p) => p.id === 'human') + 1);
+          const tableId = st.activeMatchStake?.tableId ?? st.wallet.selectedTableId ?? CASINO_TABLES[0]!.id;
+          const settlement = computeMatchSettlement({
+            matchId: nextGame.matchId,
+            wallet: st.wallet,
+            tableId,
+            won,
+            placement,
+            totalHands: nextGame.rules.totalHands,
+            closedInHand: Boolean(nextGame.lastHandSummary?.closedInHand && nextGame.lastHandSummary?.closerId === 'human')
+          });
+          nextWallet = settlement.wallet;
+          nextMatchReward = settlement.reward;
+          if (settlement.reward.leveledUp) {
+            st.setToast(`🎉 Livello ${settlement.reward.newLevel}! Nuovo bonus: +${getLevelWinBonus(settlement.reward.newLevel)} Fiche`);
+          }
           replays = [
             {
               id: nextGame.matchId,
@@ -884,6 +1056,8 @@ export const useGameStore = create<AppState>()(
           offlineElo,
           botElos,
           replays,
+          wallet: nextWallet,
+          lastMatchReward: nextMatchReward,
           lastTableAction: nextLastAction,
           botActivity: null,
           invalidAttempts: nextInvalidAttempts,
@@ -1303,8 +1477,32 @@ export const useGameStore = create<AppState>()(
                 set((st) => {
                   const order = st.handOrder.filter((id) => view.viewerHand.some((c) => c.id === id));
                   for (const c of view.viewerHand) if (!order.includes(c.id)) order.push(c.id);
+                  let nextWallet = st.wallet;
+                  let nextMatchReward = st.lastMatchReward;
+                  if (view.phase === 'MATCH_END') {
+                    const sortedOnline = view.players
+                      .slice()
+                      .sort((a, b) => {
+                        if (a.eliminated !== b.eliminated) return a.eliminated ? 1 : -1;
+                        return a.totalScore - b.totalScore;
+                      });
+                    const placement = Math.max(1, sortedOnline.findIndex((p) => p.id === view.viewerId) + 1);
+                    const settlement = computeMatchSettlement({
+                      matchId: view.matchId,
+                      wallet: st.wallet,
+                      tableId: st.activeMatchStake?.tableId ?? st.wallet.selectedTableId,
+                      won: view.winnerId === view.viewerId,
+                      placement,
+                      totalHands: view.totalHands,
+                      closedInHand: Boolean(view.lastHandSummary?.closedInHand && view.lastHandSummary?.closerId === view.viewerId)
+                    });
+                    nextWallet = settlement.wallet;
+                    nextMatchReward = settlement.reward;
+                  }
                   return {
                     onlineView: view,
+                    wallet: nextWallet,
+                    lastMatchReward: nextMatchReward,
                     handOrder: order,
                     groups: st.onlineView?.matchId === view.matchId && st.onlineView.handNumber === view.handNumber
                       ? retainGroups(st.groups, order) : [],
@@ -1419,17 +1617,19 @@ export const useGameStore = create<AppState>()(
     }),
     {
       name: 'ramino-pokerato-store-v1',
-      version: 1,
+      version: 2,
       migrate: (persistedState: unknown, version: number) => {
         const s = (persistedState ?? {}) as Record<string, unknown>;
-        if (version < 1) {
-          return { ...s, autoCoachEnabled: false };
+        const patched: Record<string, unknown> = version < 1 ? { ...s, autoCoachEnabled: false } : { ...s };
+        if (version < 2) {
+          patched.wallet = normalizeWallet(patched.wallet as Partial<PlayerWalletState> | undefined);
         }
-        return s;
+        return patched;
       },
       onRehydrateStorage: () => (state) => {
         if (!state) return;
         state.customRules = normalizeRules(state.customRules);
+        state.wallet = normalizeWallet(state.wallet);
         if (state.localGame) {
           state.localGame.rules.pairsRequireDistinctSuits = true;
           if (!state.localGame.clearedMelds) state.localGame.clearedMelds = [];
@@ -1452,6 +1652,8 @@ export const useGameStore = create<AppState>()(
         savedPresets: st.savedPresets,
         selectedBotIds: st.selectedBotIds,
         botElos: st.botElos,
+        wallet: st.wallet,
+        activeMatchStake: st.activeMatchStake,
         stats: st.stats,
         replays: st.replays,
         localGame: st.localGame,

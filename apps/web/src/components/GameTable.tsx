@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import {
   CONTRACT_LABELS,
+  getLevelWinBonus,
   UI_STRINGS,
   type PlayingCard,
   type Rank,
@@ -1393,6 +1394,36 @@ export function GameTable() {
                 ? `🏆 Vince ${view.players.find((p) => p.id === view.winnerId)?.name ?? '—'}!`
                 : `Fine Mano ${view.lastHandSummary.handNumber}/${view.totalHands}`}
             </h2>
+            {view.phase === 'MATCH_END' && st.lastMatchReward && st.lastMatchReward.matchId === view.matchId && (
+              <div
+                className={`match-reward-banner ${st.lastMatchReward.leveledUp ? 'leveled-up' : ''}`}
+                data-testid="match-reward-banner"
+              >
+                {st.lastMatchReward.won ? (
+                  <div className="match-reward-main">
+                    🪙 <strong>+{st.lastMatchReward.totalChipsAwarded.toLocaleString('it-IT')} Fiche</strong>
+                    <span className="match-reward-breakdown">
+                      ({st.lastMatchReward.tablePrize.toLocaleString('it-IT')} Tavolo + {st.lastMatchReward.levelBonus.toLocaleString('it-IT')} Bonus Lv.{st.lastMatchReward.prevLevel})
+                    </span>
+                    <span className="match-reward-trophies">
+                      · 🏆 +{st.lastMatchReward.trophiesAwarded} Trofei
+                    </span>
+                  </div>
+                ) : (
+                  <div className="match-reward-main">
+                    🏆 <strong>+{st.lastMatchReward.trophiesAwarded} Trofei esperienza</strong>
+                    <span className="match-reward-breakdown">
+                      · Livello {st.lastMatchReward.newLevel}/100
+                    </span>
+                  </div>
+                )}
+                {st.lastMatchReward.leveledUp && (
+                  <div className="match-reward-levelup">
+                    🎉 SALITO AL LIVELLO {st.lastMatchReward.newLevel}! Nuovo bonus vittoria: +{getLevelWinBonus(st.lastMatchReward.newLevel)} Fiche
+                  </div>
+                )}
+              </div>
+            )}
             <p style={{ margin: '0 0 0.9rem', fontSize: '0.86rem', color: 'var(--text-muted)' }}>
               {view.lastHandSummary.closedInHand
                 ? `Chiusura in mano di ${view.players.find(p => p.id === view.lastHandSummary?.closerId)?.name ?? '—'} · Punti avversari ×${view.rules.handCloseMultiplier}`

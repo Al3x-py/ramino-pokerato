@@ -1,0 +1,202 @@
+import { describe, expect, it } from 'vitest';
+import {
+  CASINO_TABLES,
+  computeMatchSettlement,
+  formatCountdownMs,
+  FREE_BONUS_CHIPS,
+  FREE_BONUS_COOLDOWN_MS,
+  getCasinoTableById,
+  getFreeBonusStatus,
+  getLevelFromTrophies,
+  getLevelWinBonus,
+  INITIAL_WALLET_STATE,
+  MAX_PLAYER_LEVEL,
+  normalizeWallet,
+  trophiesRequiredForLevel
+} from '@ramino/shared';
+
+describe('casino economy', () => {
+  it('computes level win bonus in 5-level bands with clamping', () => {
+    expect(getLevelWinBonus(0)).toBe(100);
+    expect(getLevelWinBonus(1)).toBe(100);
+    expect(getLevelWinBonus(5)).toBe(100);
+    expect(getLevelWinBonus(6)).toBe(150);
+    expect(getLevelWinBonus(10)).toBe(150);
+    expect(getLevelWinBonus(11)).toBe(200);
+    expect(getLevelWinBonus(15)).toBe(200);
+    expect(getLevelWinBonus(16)).toBe(250);
+    expect(getLevelWinBonus(20)).toBe(250);
+    expect(getLevelWinBonus(96)).toBe(1050);
+    expect(getLevelWinBonus(100)).toBe(1050);
+    expect(getLevelWinBonus(150)).toBe(1050);
+  });
+
+  it('computes level progression from trophies across levels 1 to 100', () => {
+    expect(trophiesRequiredForLevel(1)).toBe(0);
+    expect(trophiesRequiredForLevel(2)).toBe(30);
+
+    const neg = getLevelFromTrophies(-50);
+    expect(neg.level).toBe(1);
+    expect(neg.currentFloor).toBe(0);
+    expect(neg.nextThreshold).toBe(30);
+    expect(neg.progressPct).toBe(0);
+
+    const lv1 = getLevelFromTrophies(15);
+    expect(lv1.level).toBe(1);
+    expect(lv1.progressPct).toBe(50);
+
+    for (let lv = 1; lv < MAX_PLAYER_LEVEL; lv += 1) {
+      const floor = trophiesRequiredForLevel(lv);
+      const next = trophiesRequiredForLevel(lv + 1);
+      expect(next).toBeGreaterThan(floor);
+      expect(getLevelFromTrophies(floor).level).toBe(lv);
+      expect(getLevelFromTrophies(next - 1).level).toBe(lv);
+    }
+
+    const maxFloor = trophiesRequiredForLevel(MAX_PLAYER_LEVEL);
+    const lv100 = getLevelFromTrophies(maxFloor);
+    expect(lv100).toEqual({
+      level: 100,
+      currentFloor: maxFloor,
+      nextThreshold: maxFloor,
+      progressPct: 100
+    });
+    expect(getLevelFromTrophies(maxFloor + 5000)).toEqual(lv100);
+  });
+
+  it('tracks 4-hour free bonus cooldown and formats countdown', () => {
+    expect(FREE_BONUS_COOLDOWN_MS).toBe(4 * 60 * 60 * 1000);
+    expect(getFreeBonusStatus(0, 1000)).toEqual({
+      ready: true,
+      remainingMs: 0,
+      chips: FREE_BONUS_CHIPS
+    });
+
+    const claimedAt = 1_000_000;
+    const mid = getFreeBonusStatus(claimedAt, claimedAt + 90 * 60 * 1000 + 15_000);
+    expect(mid.ready).toBe(false);
+    expect(mid.chips).toBe(500);
+    expect(mid.remainingMs).toBe(FREE_BONUS_COOLDOWN_MS - (90 * 60 * 1000 + 15_000));
+    expect(formatCountdownMs(mid.remainingMs)).toBe('02:29:45');
+
+    const ready = getFreeBonusStatus(claimedAt, claimedAt + FREE_BONUS_COOLDOWN_MS);
+    expect(ready).toEqual({
+      ready: true,
+      remainingMs: 0,
+      chips: 500
+    });
+    expect(formatCountdownMs(ready.remainingMs)).toBe('00:00:00');
+    expect(formatCountdownMs(-250)).toBe('00:00:00');
+  });
+
+  it('defines 8 casino rooms with strictly increasing thresholds and rewards', () => {
+    expect(CASINO_TABLES).toHaveLength(8);
+    for (let i = 1; i < CASINO_TABLES.length; i += 1) {
+      const prev = CASINO_TABLES[i - 1]!;
+      const curr = CASINO_TABLES[i]!;
+      expect(curr.minLevel).toBeGreaterThan(prev.minLevel);
+      expect(curr.entryFee).toBeGreaterThan(prev.entryFee);
+      expect(curr.tablePrize).toBeGreaterThan(prev.tablePrize);
+      expect(curr.winTrophies).toBeGreaterThan(prev.winTrophies);
+      expect(curr.playTrophies).toBeGreaterThan(prev.playTrophies);
+      expect(curr.targetBotElo).toBeGreaterThan(prev.targetBotElo);
+    }
+    expect(getCasinoTableById('unknown-room').id).toBe('sanremo');
+    expect(getCasinoTableById('montecarlo').minLevel).toBe(65);
+  });
+
+  it('normalizes partial or invalid wallet data safely', () => {
+    expect(normalizeWallet(null)).toEqual(INITIAL_WALLET_STATE);
+    expect(
+      normalizeWallet({
+        chips: -50,
+        trophies: -10,
+        level: 999,
+        selectedTableId: 'bogus',
+        lastSettledMatchId: ''
+      })
+    ).toEqual({
+      ...INITIAL_WALLET_STATE,
+      chips: 0,
+      trophies: 0,
+      level: 100,
+      selectedTableId: 'sanremo',
+      lastSettledMatchId: null
+    });
+  });
+
+  it('settles match wins, multipliers, closed-in-hand bonus, losses, and idempotency', () => {
+    // Table 1 Single Match at Lv1: +100 table + 100 bonus = +200 chips, +30 trophies -> Lv2
+    const win1 = computeMatchSettlement({
+      matchId: 'm-1',
+      wallet: INITIAL_WALLET_STATE,
+      tableId: 'sanremo',
+      won: true,
+      placement: 1,
+      totalHands: 1
+    });
+    expect(win1.reward.tablePrize).toBe(100);
+    expect(win1.reward.levelBonus).toBe(100);
+    expect(win1.reward.totalChipsAwarded).toBe(200);
+    expect(win1.reward.trophiesAwarded).toBe(30);
+    expect(win1.reward.prevLevel).toBe(1);
+    expect(win1.reward.newLevel).toBe(2);
+    expect(win1.reward.leveledUp).toBe(true);
+    expect(win1.wallet.chips).toBe(1200);
+    expect(win1.wallet.trophies).toBe(30);
+    expect(win1.wallet.level).toBe(2);
+    expect(win1.wallet.totalChipsWon).toBe(200);
+    expect(win1.wallet.lastSettledMatchId).toBe('m-1');
+
+    // Idempotent duplicate call with same matchId
+    const dup = computeMatchSettlement({
+      matchId: 'm-1',
+      wallet: win1.wallet,
+      tableId: 'sanremo',
+      won: true,
+      placement: 1,
+      totalHands: 1
+    });
+    expect(dup.wallet).toEqual(win1.wallet);
+    expect(dup.reward.totalChipsAwarded).toBe(0);
+    expect(dup.reward.trophiesAwarded).toBe(0);
+    expect(dup.reward.leveledUp).toBe(false);
+
+    // 8-hand multiplier (1.6x) + closed-in-hand (+15) on Sanremo (winTrophies 30 -> 48 + 15 = 63)
+    const win8Closed = computeMatchSettlement({
+      matchId: 'm-2',
+      wallet: INITIAL_WALLET_STATE,
+      tableId: 'sanremo',
+      won: true,
+      placement: 1,
+      totalHands: 8,
+      closedInHand: true
+    });
+    expect(win8Closed.reward.trophiesAwarded).toBe(63);
+
+    // Loss consolation trophies: 2nd place on Venezia (playTrophies 12), 4 hands (1.2x -> 14)
+    const loss2nd = computeMatchSettlement({
+      matchId: 'm-3',
+      wallet: INITIAL_WALLET_STATE,
+      tableId: 'venezia',
+      won: false,
+      placement: 2,
+      totalHands: 4
+    });
+    expect(loss2nd.reward.totalChipsAwarded).toBe(0);
+    expect(loss2nd.reward.trophiesAwarded).toBe(14);
+    expect(loss2nd.wallet.chips).toBe(1000);
+
+    // Loss 3rd/4th place on Sanremo (playTrophies 8 * 0.5 = 4), 8 hands (1.5x -> 6)
+    const loss4th = computeMatchSettlement({
+      matchId: 'm-4',
+      wallet: INITIAL_WALLET_STATE,
+      tableId: 'sanremo',
+      won: false,
+      placement: 4,
+      totalHands: 8
+    });
+    expect(loss4th.reward.totalChipsAwarded).toBe(0);
+    expect(loss4th.reward.trophiesAwarded).toBe(6);
+  });
+});

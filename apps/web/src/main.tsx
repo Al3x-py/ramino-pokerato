@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import * as Sentry from '@sentry/react';
 import './styles.css';
 import './ios-native.css';
+import './casino-economy.css';
 import { App } from './App';
 
 if (typeof document !== 'undefined') {
@@ -41,7 +42,7 @@ if (dsn && import.meta.env.PROD) {
   Sentry.init({
     dsn,
     environment: import.meta.env.MODE,
-    release: 'ramino-pokerato@1.3.2',
+    release: 'ramino-pokerato@1.4.0',
     tracesSampleRate: 0.2
   });
 }

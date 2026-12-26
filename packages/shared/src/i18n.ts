@@ -104,7 +104,16 @@ export const UI_STRINGS: Record<Locale, Record<string, string>> = {
     cardsDealt: 'Carte distribuite: guarda bene la tua mano!',
     buysLabel: 'Acquisti',
     clearedPokersBadge: 'Poker ritirati',
-    pokerClearedNotice: 'Poker completato e ritirato dal tavolo'
+    pokerClearedNotice: 'Poker completato e ritirato dal tavolo',
+    chips: 'Fiches',
+    freeBonusReady: 'Bonus Gratis +500',
+    freeBonusWait: 'Prossimo bonus tra',
+    level: 'Livello',
+    trophies: 'Trofei',
+    entryFee: 'Ingresso',
+    potentialWin: 'Premio Tavolo',
+    levelBonus: 'Bonus Livello',
+    lockedLevel: 'Richiede Lv.'
   },
   en: {
     appName: 'Ramino Pokerato',
@@ -145,7 +154,16 @@ export const UI_STRINGS: Record<Locale, Record<string, string>> = {
     cardsDealt: 'Cards dealt: check your hand!',
     buysLabel: 'Buys',
     clearedPokersBadge: 'Cleared Pokers',
-    pokerClearedNotice: 'Poker completed and cleared from table'
+    pokerClearedNotice: 'Poker completed and cleared from table',
+    chips: 'Chips',
+    freeBonusReady: 'Free Bonus +500',
+    freeBonusWait: 'Next bonus in',
+    level: 'Level',
+    trophies: 'Trophies',
+    entryFee: 'Entry Fee',
+    potentialWin: 'Table Prize',
+    levelBonus: 'Level Bonus',
+    lockedLevel: 'Requires Lv.'
   }
 };
 

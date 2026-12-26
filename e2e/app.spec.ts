@@ -536,3 +536,77 @@ test('auto-rotates Web App directly into horizontal on portrait iPhone and iPad'
     await ctx.close();
   }
 });
+
+test('casino chips economy: 4h free bonus, locked salons, entry fee, level win bonus & level-up', async ({ page }, info) => {
+  test.skip(info.project.name !== 'macbook-pro');
+  await page.goto('/');
+  // Starts with 1.000 chips & Lv.1
+  await expect(page.getByTestId('wallet-chips').first()).toContainText(/1\.?000/);
+  await expect(page.getByTestId('wallet-level').first()).toContainText('Lv. 1');
+
+  // Claim +500 4-hour free bonus -> 1.500 and cooldown timer appears
+  await page.getByTestId('claim-free-chips').first().click();
+  await expect(page.getByTestId('wallet-chips').first()).toContainText(/1\.?500/);
+  await expect(page.getByTestId('claim-free-chips').first()).toBeDisabled();
+  await expect(page.getByTestId('claim-free-chips').first()).toContainText(/03:59/);
+
+  // Higher-level salon is locked
+  await expect(page.getByTestId('saloon-card-venezia')).toContainText(/Livello 3/i);
+
+  // Inject near-win Single Match on Sanremo (entry 50 already paid -> 1450 chips)
+  const rules = createSingleMatchRules('FULL_HOUSE');
+  const game = createGame({
+    seed: 'econ-win-test',
+    players: [
+      { id: 'opp', name: 'Luca', isBot: true },
+      { id: 'human', name: 'Tu' }
+    ],
+    rules
+  });
+  const deck = createDeck();
+  game.phase = 'PLAY';
+  game.players[1]!.hand = ['d0-H-13', 'd0-C-13', 'd0-D-13', 'd0-S-8', 'd0-H-8', 'd0-C-2']
+    .map((id) => deck.find((c) => c.id === id)!);
+  await page.evaluate((saved) => localStorage.setItem('ramino-pokerato-store-v1', JSON.stringify({
+    version: 2,
+    state: {
+      localGame: saved,
+      handOrder: saved.players[1]!.hand.map((c: { id: string }) => c.id),
+      autoCoachEnabled: false,
+      soundOn: false,
+      activeMatchStake: { tableId: 'sanremo', entryFee: 50, matchId: saved.matchId },
+      wallet: {
+        chips: 1450,
+        trophies: 0,
+        level: 1,
+        lastFreeClaimAt: Date.now(),
+        selectedTableId: 'sanremo',
+        totalChipsWon: 0,
+        totalChipsSpent: 50,
+        lastSettledMatchId: null
+      }
+    }
+  })), game);
+  await page.reload();
+  await page.getByRole('button', { name: /Riprendi Singola · Full/i }).click();
+  await page.locator('[data-card-id="d0-H-13"]').click({ position: { x: 10, y: 20 } });
+  await page.locator('[data-card-id="d0-C-13"]').click({ position: { x: 10, y: 20 } });
+  await page.locator('[data-card-id="d0-D-13"]').click({ position: { x: 10, y: 20 } });
+  await page.locator('[data-card-id="d0-S-8"]').click({ position: { x: 10, y: 20 } });
+  await page.locator('[data-card-id="d0-H-8"]').click({ position: { x: 10, y: 20 } });
+  await page.getByRole('button', { name: /Apri/i }).click();
+  await page.locator('[data-card-id="d0-C-2"]').click({ position: { x: 10, y: 20 } });
+  await page.locator('.discard-target').click();
+
+  const rewardBanner = page.getByTestId('match-reward-banner');
+  await expect(rewardBanner).toBeVisible();
+  await expect(rewardBanner).toContainText('+200 Fiche');
+  await expect(rewardBanner).toContainText('100 Tavolo + 100 Bonus Lv.1');
+  await expect(rewardBanner).toContainText('+45 Trofei');
+  await expect(rewardBanner).toContainText('SALITO AL LIVELLO 2');
+
+  // Return to lobby and confirm updated persisted chips & level
+  await page.getByRole('dialog', { name: 'Riepilogo mano' }).getByRole('button', { name: 'Torna alla lobby' }).click();
+  await expect(page.getByTestId('wallet-chips').first()).toContainText(/1\.?650/);
+  await expect(page.getByTestId('wallet-level').first()).toContainText('Lv. 2');
+});

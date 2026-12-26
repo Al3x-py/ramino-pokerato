@@ -13,8 +13,12 @@ import {
 import {
   ACHIEVEMENTS,
   ARCHETYPE_LABELS,
+  CASINO_TABLES,
   CONTRACT_LABELS,
+  getCasinoTableById,
   getLeagueForElo,
+  getLevelFromTrophies,
+  getLevelWinBonus,
   type BotArchetype,
   type DifficultyMode,
   type RulesConfig
@@ -23,10 +27,15 @@ import { RULES_PRESETS } from '@ramino/engine';
 import { BOT_ROSTER, getBotById } from '@ramino/bots';
 import { useGameStore } from '../store';
 import { BotAvatar } from './BotAvatar';
+import { CasinoBankrollBar } from './CasinoBankrollBar';
+import { CasinoSaloonSelector } from './CasinoSaloonSelector';
 
 export function HomeLobbyView() {
   const st = useGameStore();
   const league = getLeagueForElo(st.offlineElo);
+  const lvlInfo = getLevelFromTrophies(st.wallet.trophies);
+  const lvlWinBonus = getLevelWinBonus(lvlInfo.level);
+  const activeTable = getCasinoTableById(st.wallet.selectedTableId);
   const selectedBots = st.selectedBotIds
     .map((id) => getBotById(id))
     .filter((b): b is NonNullable<typeof b> => Boolean(b));
@@ -43,9 +52,14 @@ export function HomeLobbyView() {
           <div className="hero-badges" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
             <span className="badge badge-gold">8 Aperture di Poker</span>
             <span className="badge badge-emerald">Regola COMPRO! 7,5s</span>
-            <span className="badge badge-muted">v1.3 • Offline & Online</span>
+            <span className="badge badge-muted">v1.4 • Offline & Online</span>
           </div>
           <h1 className="hero-title">Ramino Pokerato</h1>
+          <div className="active-saloon-chip">
+            <span>{activeTable.badge} <strong>{activeTable.nameIt}</strong></span>
+            <span>· Ingresso <strong>{activeTable.entryFee.toLocaleString('it-IT')}</strong></span>
+            <span>· Vincita <strong>{(activeTable.tablePrize + lvlWinBonus).toLocaleString('it-IT')}</strong></span>
+          </div>
           <p className="hero-subtitle">
             Scegli la durata della partita e siediti al tavolo.
           </p>
@@ -82,16 +96,37 @@ export function HomeLobbyView() {
           </div>
         </section>
 
-        {/* Adaptive Bot Selector */}
-        <section className="glass-panel" style={{ padding: '1rem' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem', marginBottom: '0.8rem' }}>
+        {/* 8 Ball Pool Style Casino Saloons + Compact Bankroll on Mobile Landscape */}
+        <section className="glass-panel saloon-wrapper-panel" style={{ padding: '0.85rem' }}>
+          <div className="compact-bankroll-slot" style={{ marginBottom: '0.55rem' }}>
+            <CasinoBankrollBar
+              compact
+              chips={st.wallet.chips}
+              trophies={st.wallet.trophies}
+              level={lvlInfo.level}
+              progressPct={lvlInfo.progressPct}
+              levelWinBonus={lvlWinBonus}
+              lastFreeClaimAt={st.wallet.lastFreeClaimAt}
+              onClaimFreeChips={st.claimFreeChips}
+            />
+          </div>
+          <CasinoSaloonSelector
+            tables={CASINO_TABLES}
+            selectedTableId={st.wallet.selectedTableId}
+            playerLevel={lvlInfo.level}
+            playerChips={st.wallet.chips}
+            levelWinBonus={lvlWinBonus}
+            locale={st.locale}
+            onSelectTable={st.selectCasinoTable}
+          />
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.75rem', marginBottom: '0.55rem' }}>
             <div>
-              <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Avversari</h2>
-              <p style={{ margin: '0.15rem 0 0', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                Scegli la difficoltà o lasciati abbinare ±150 ELO dal pool di 300 bot
+              <h2 style={{ margin: 0, fontSize: '0.98rem' }}>Avversari</h2>
+              <p style={{ margin: '0.1rem 0 0', fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                Abbinati ±150 ELO dal pool di 300 bot
               </p>
             </div>
-            <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
               <select
                 aria-label="Difficoltà bot"
                 value={st.difficulty}

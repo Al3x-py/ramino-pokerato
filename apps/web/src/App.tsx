@@ -1,7 +1,8 @@
 import { useEffect } from 'react';
 import { BarChart3, Gamepad2, Sliders, Trophy, Users } from 'lucide-react';
-import { getLeagueForElo, UI_STRINGS } from '@ramino/shared';
+import { getLeagueForElo, getLevelFromTrophies, getLevelWinBonus, UI_STRINGS } from '@ramino/shared';
 import { useGameStore, type ScreenMode } from './store';
+import { CasinoBankrollBar } from './components/CasinoBankrollBar';
 import { GameTable } from './components/GameTable';
 import { IosHints } from './components/IosHints';
 import { SingleExtractionView } from './components/SingleExtractionView';
@@ -48,6 +49,8 @@ function Distribution({ players, size }: { players: number; size: number }) {
 export function App() {
   const st = useGameStore();
   const league = getLeagueForElo(st.offlineElo);
+  const lvlInfo = getLevelFromTrophies(st.wallet.trophies);
+  const lvlWinBonus = getLevelWinBonus(lvlInfo.level);
   const t = UI_STRINGS[st.locale];
 
   // Sync theme attribute on mount
@@ -111,7 +114,7 @@ export function App() {
       <h1>Prepariamo il tavolo</h1>
       <span>{st.pendingMatch.quick ? 4 : (st.pendingMatch.customRules ?? st.customRules).totalHands} mani · {playerCount} giocatori</span>
       <div className="deal-progress" aria-hidden="true" />
-      <button className="btn btn-ghost" onClick={() => useGameStore.setState({ pendingMatch: null })}>Annulla</button>
+      <button className="btn btn-ghost" onClick={() => st.cancelPendingMatch()}>Annulla</button>
     </main>
   );
 
@@ -147,7 +150,18 @@ export function App() {
           ))}
         </nav>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          <div className="desktop-bankroll-slot">
+            <CasinoBankrollBar
+              chips={st.wallet.chips}
+              trophies={st.wallet.trophies}
+              level={lvlInfo.level}
+              progressPct={lvlInfo.progressPct}
+              levelWinBonus={lvlWinBonus}
+              lastFreeClaimAt={st.wallet.lastFreeClaimAt}
+              onClaimFreeChips={st.claimFreeChips}
+            />
+          </div>
           <button
             type="button"
             className="btn btn-ghost"
