@@ -37,7 +37,7 @@ export const DEFAULT_RULES: RulesConfig = {
   allowJokerInStraightFlush: false,
   discardPickupBeforeOpenMustOpen: true,
   buyEnabled: true,
-  buyWindowMs: 3000,
+  buyWindowMs: 5500,
   buyPenaltyCards: 1,
   maxBuysPerHand: 3,
   disableBuyInFinalHand: true,
@@ -61,7 +61,7 @@ export const RULES_PRESETS: RulesConfig[] = [
     name: 'Partita Veloce (4 Mani)',
     totalHands: 4,
     handContracts: QUICK_4_CONTRACTS,
-    buyWindowMs: 2500
+    buyWindowMs: 4500
   },
   {
     ...DEFAULT_RULES,

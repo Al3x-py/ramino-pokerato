@@ -16,6 +16,7 @@ import {
   type TableMeld
 } from '@ramino/shared';
 import {
+  detectPlayerDifficulty,
   findPossibleAttachments,
   findPossibleJokerSwaps,
   findPossibleOpenings,
@@ -33,6 +34,41 @@ export function GameTable() {
   const scoreDialogRef = useRef<HTMLDialogElement>(null);
   const [draggedCardId, setDraggedCardId] = useState<string | null>(null);
   const [emoteOpen, setEmoteOpen] = useState(false);
+  const [hesitationSec, setHesitationSec] = useState(0);
+  const [coachDismissedKey, setCoachDismissedKey] = useState<string | null>(null);
+
+  const activeTurnPlayer = view?.currentTurnPlayerId;
+  const activePhase = view?.phase;
+  const activeHandNum = view?.handNumber;
+  const activeViewerId = view?.viewerId;
+  const activeHandLen = view?.viewerHand.length;
+
+  // Track hesitation time on human turn for proactive Coach assistance
+  useEffect(() => {
+    setHesitationSec(0);
+    setCoachDismissedKey(null);
+    if (!activeViewerId || activeTurnPlayer !== activeViewerId || (activePhase !== 'DRAW' && activePhase !== 'PLAY')) {
+      return;
+    }
+    const iv = setInterval(() => {
+      setHesitationSec(Math.floor((Date.now() - useGameStore.getState().turnStartedAt) / 1000));
+    }, 1000);
+    return () => clearInterval(iv);
+  }, [activeTurnPlayer, activePhase, activeHandNum, activeViewerId, activeHandLen]);
+
+  const proactiveCoach = useMemo(() => {
+    if (!view || !st.autoCoachEnabled || st.rankedMode) return null;
+    const alert = detectPlayerDifficulty(view, {
+      hesitationSec,
+      unopenedTurns: st.unopenedTurns,
+      invalidAttempts: st.invalidAttempts,
+      selectedCount: st.selectedIds.length
+    });
+    if (!alert) return null;
+    const key = `${view.handNumber}:${view.phase}:${alert.reason}:${view.viewerHand.length}`;
+    if (coachDismissedKey === key && alert.urgency !== 'critical') return null;
+    return { ...alert, key };
+  }, [view, st.autoCoachEnabled, st.rankedMode, st.unopenedTurns, st.invalidAttempts, st.selectedIds.length, hesitationSec, coachDismissedKey]);
 
   const orderedHand = useMemo(() => {
     if (!view) return [];
@@ -125,7 +161,8 @@ export function GameTable() {
   const contractMeta = CONTRACT_LABELS[view.contract];
   const opponents = view.players.filter((p) => p.id !== view.viewerId);
   const viewerPublic = view.players.find((p) => p.id === view.viewerId)!;
-  const tutorCardSet = new Set(st.tutorHint?.cardIds ?? []);
+  const activeHint = st.tutorHint ?? proactiveCoach?.suggestion ?? null;
+  const tutorCardSet = new Set(activeHint?.cardIds ?? []);
   const myDeadwood = handPoints(view.viewerHand, view.rules);
 
   const handleOpenOrMeld = () => {
@@ -273,12 +310,26 @@ export function GameTable() {
         <div style={{ display: 'flex', gap: '0.25rem', alignItems: 'center' }}>
           <button
             type="button"
+            className="btn btn-ghost"
+            style={{ padding: '0.2rem 0.45rem', fontSize: '0.68rem', minBlockSize: 30 }}
+            aria-label="Velocità di gioco"
+            onClick={() => {
+              const order = ['REALISTIC', 'RELAXED', 'FAST'] as const;
+              const next = order[(order.indexOf(st.gamePace) + 1) % order.length]!;
+              st.setPref('gamePace', next);
+              st.setToast(next === 'REALISTIC' ? 'Ritmo: Reale' : next === 'RELAXED' ? 'Ritmo: Calmo' : 'Ritmo: Rapido');
+            }}
+          >
+            {st.gamePace === 'REALISTIC' ? '🐢 Reale' : st.gamePace === 'RELAXED' ? '☕ Calmo' : '⚡ Rapido'}
+          </button>
+          <button
+            type="button"
             className="btn btn-ghost btn-icon"
             aria-label="Suggerimento Tutor"
             disabled={st.rankedMode}
             onClick={() => (st.tutorHint ? st.dismissTutorHint() : st.requestTutorHint())}
           >
-            <Lightbulb size={18} color={st.tutorHint ? '#38bdf8' : undefined} />
+            <Lightbulb size={18} color={activeHint ? '#38bdf8' : undefined} />
           </button>
           <button
             type="button"
@@ -305,10 +356,15 @@ export function GameTable() {
           const bot = opp.botProfileId ? getBotById(opp.botProfileId) : undefined;
           const active = view.currentTurnPlayerId === opp.id && view.phase !== 'HAND_END' && view.phase !== 'MATCH_END';
           return (
-            <div key={opp.id} className={`seat-pill ${active ? 'active-turn' : ''}`}>
+            <div key={opp.id} className={`seat-pill ${active ? 'active-turn' : ''}`} style={{ position: 'relative' }}>
               <BotAvatar config={bot?.avatar} name={opp.name} size={34} />
               <div className="seat-meta">
-                <span className="seat-name">{opp.name}</span>
+                <span className="seat-name">
+                  {opp.name}
+                  {st.botActivity?.playerId === opp.id && (
+                    <span className="thinking-dots" aria-hidden="true"> •••</span>
+                  )}
+                </span>
                 <div className="seat-stats">
                   <span className={`badge ${opp.hasOpened ? 'badge-emerald' : 'badge-muted'}`} style={{ fontSize: '0.58rem', padding: '0.08rem 0.32rem' }}>
                     {opp.hasOpened ? 'APERTO' : 'CHIUSA'}
@@ -317,6 +373,11 @@ export function GameTable() {
                   <span><ShoppingCart size={10} style={{ verticalAlign: 'middle' }} /> {opp.buysUsed}/{opp.maxBuys}</span>
                   <strong style={{ color: '#fbbf24' }}>{opp.totalScore}pt</strong>
                 </div>
+                {st.botActivity?.playerId === opp.id && (
+                  <span className="bot-status-line">
+                    {st.botActivity.bubbleText ? `«${st.botActivity.bubbleText}»` : st.botActivity.statusText}
+                  </span>
+                )}
               </div>
             </div>
           );
@@ -356,15 +417,50 @@ export function GameTable() {
                 : 'Mano conclusa'}
         </div>
 
-        {/* Tutor Hint Banner */}
-        {st.tutorHint && (
-          <div className="tutor-banner" role="status">
+        {/* Live Last Move Action Feed */}
+        {st.lastTableAction && (
+          <div className="action-feed-pill" aria-live="polite">
+            <span>🎯 {st.lastTableAction.summary}</span>
+          </div>
+        )}
+
+        {/* Tutor / Proactive Coach Banner */}
+        {(st.tutorHint || proactiveCoach) && (
+          <div
+            className={`tutor-banner ${proactiveCoach?.urgency === 'critical' ? 'coach-critical' : ''}`}
+            role="status"
+          >
             <div>
-              <strong>💡 {st.tutorHint.titleIt}:</strong> {st.tutorHint.reasonIt}
+              {proactiveCoach && !st.tutorHint && (
+                <div style={{ fontSize: '0.72rem', fontWeight: 700, color: proactiveCoach.urgency === 'critical' ? '#fde047' : '#7dd3fc', marginBottom: 2 }}>
+                  🧭 Coach: {proactiveCoach.headlineIt}
+                </div>
+              )}
+              <strong>💡 {activeHint!.titleIt}:</strong> {activeHint!.reasonIt}
             </div>
-            <button type="button" className="btn btn-ghost" style={{ padding: '0.2rem 0.55rem', fontSize: '0.72rem' }} onClick={() => st.dismissTutorHint()}>
-              OK
-            </button>
+            <div style={{ display: 'flex', gap: '0.3rem', flexShrink: 0 }}>
+              {activeHint && activeHint.kind !== 'PASS_BUY' && (
+                <button
+                  type="button"
+                  className="btn btn-gold"
+                  style={{ padding: '0.2rem 0.55rem', fontSize: '0.72rem', minBlockSize: 30 }}
+                  onClick={() => st.applyTutorSuggestion(activeHint)}
+                >
+                  Esegui ✨
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ padding: '0.2rem 0.55rem', fontSize: '0.72rem', minBlockSize: 30 }}
+                onClick={() => {
+                  st.dismissTutorHint();
+                  if (proactiveCoach) setCoachDismissedKey(proactiveCoach.key);
+                }}
+              >
+                OK
+              </button>
+            </div>
           </div>
         )}
 
@@ -464,6 +560,11 @@ export function GameTable() {
             <div style={{ fontSize: '0.72rem', color: '#fde68a' }}>
               +{view.rules.buyPenaltyCards} carta penalità • {st.buySecondsLeft.toFixed(1)}s • {view.viewerBuysUsed}/{view.rules.maxBuysPerHand}
             </div>
+            {proactiveCoach?.reason === 'CRUCIAL_BUY' && (
+              <div style={{ fontSize: '0.68rem', fontWeight: 800, color: '#4edea3', marginTop: 2 }}>
+                🔥 {proactiveCoach.headlineIt}
+              </div>
+            )}
           </div>
           <button
             type="button"

@@ -276,7 +276,7 @@ export function createRaminoServer(): RaminoServerInstance {
           }
           scheduleNext(room);
           broadcastGameView(room);
-        }, 500);
+        }, 1350);
       } else if (turnSeat?.isBot && !bw.turnPlayerPassedPriority) {
         // Wait briefly if a human buyer hasn't answered yet
         const humanPending = bw.eligibleBuyers.some((id) => {
@@ -292,7 +292,7 @@ export function createRaminoServer(): RaminoServerInstance {
             if (res.ok) room.game = res.state;
             scheduleNext(room);
             broadcastGameView(room);
-          }, 450);
+          }, 1250);
         }
       }
 
@@ -315,7 +315,9 @@ export function createRaminoServer(): RaminoServerInstance {
 
     if (seat.isBot || !seat.connected) {
       room.turnDeadline = null;
-      const delay = seat.botProfile ? Math.round(900 - seat.botProfile.speed * 450) : 600;
+      const delay = seat.botProfile
+        ? Math.round((game.phase === 'DRAW' ? 1450 : 1950) + (1 - seat.botProfile.speed) * 950)
+        : 1600;
       room.botTimer = setTimeout(() => {
         if (!room.game || room.game.phase === 'HAND_END' || room.game.phase === 'MATCH_END') return;
         const activeId = room.game.players[room.game.currentTurnIndex]!.id;

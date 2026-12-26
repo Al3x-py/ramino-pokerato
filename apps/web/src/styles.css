@@ -460,6 +460,7 @@ html[data-theme='light'] .badge-emerald {
 .table-shell {
   block-size: 100dvh;
   max-block-size: 100dvh;
+  max-inline-size: 100vw;
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr) auto;
   overflow: hidden;
@@ -767,6 +768,43 @@ html[data-theme='light'] .badge-emerald {
 .tutor-banner > div {
   flex: 1 1 200px;
   min-inline-size: 0;
+}
+
+.tutor-banner.coach-critical {
+  background: rgba(69, 26, 3, 0.94);
+  border-color: #fbbf24;
+  box-shadow: 0 0 18px rgba(251, 191, 36, 0.35);
+}
+
+.action-feed-pill {
+  background: rgba(4, 24, 17, 0.85);
+  border: 1px solid rgba(78, 222, 163, 0.45);
+  border-radius: var(--radius-full);
+  padding: 0.2rem 0.72rem;
+  font-size: 0.74rem;
+  color: #a7f3d0;
+  font-weight: 600;
+  max-width: min(520px, 100%);
+  text-align: center;
+}
+
+.bot-status-line {
+  font-size: 0.62rem;
+  color: #fcd34d;
+  font-style: italic;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.thinking-dots {
+  color: #fbbf24;
+  animation: pulseDots 1.1s infinite ease-in-out;
+}
+
+@keyframes pulseDots {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
 }
 
 /* Playing Cards */

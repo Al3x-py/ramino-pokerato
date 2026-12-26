@@ -267,3 +267,132 @@ export function suggestBestMove(view: PlayerGameView): TutorSuggestion {
     confidence: 1
   };
 }
+
+export type DifficultyReason =
+  | 'CRUCIAL_BUY'
+  | 'MISSED_OPENING'
+  | 'DANGER_HIGH_POINTS'
+  | 'HESITATION'
+  | 'INVALID_MOVE'
+  | 'UNOPENED_PRESSURE';
+
+export interface ProactiveCoachAlert {
+  reason: DifficultyReason;
+  urgency: 'info' | 'warning' | 'critical';
+  headlineIt: string;
+  suggestion: TutorSuggestion;
+}
+
+const CONTRACT_ERROR_HINTS: Record<string, string> = {
+  PAIR: 'Mano 1: serve 1 coppia di figure (J, Q, K) o Assi (max 1 Jolly).',
+  TWO_PAIR: 'Mano 2: servono 2 coppie di valori diversi, almeno una di figure (J, Q, K) o Assi.',
+  THREE_OF_A_KIND: 'Mano 3: serve 1 tris (3 carte stesso valore, semi diversi).',
+  FULL_HOUSE: 'Mano 4: serve 1 full (1 tris + 1 coppia di valori diversi).',
+  STRAIGHT_5: 'Mano 5: serve una scala di 5 carte consecutive (A-2-3-4-5 oppure 10-J-Q-K-A).',
+  FOUR_OF_A_KIND: 'Mano 6: serve 1 poker (4 carte stesso valore, 4 semi diversi).',
+  STRAIGHT_FLUSH_5: 'Mano 7: serve una scala colore di 5 carte consecutive dello stesso seme (senza Jolly).',
+  HAND_CLOSE: 'Mano 8: devi calare tutte le combinazioni in una sola volta (massimo 1 carta per scartare).'
+};
+
+export function explainContractError(view: PlayerGameView): string {
+  return CONTRACT_ERROR_HINTS[view.contract] ?? 'Controlla la combinazione richiesta per aprire questa mano.';
+}
+
+/**
+ * Proactively detects when the player appears stuck, hesitant, or at risk,
+ * returning a targeted Coach alert with the best recommended move.
+ */
+export function detectPlayerDifficulty(
+  view: PlayerGameView,
+  context: {
+    hesitationSec: number;
+    unopenedTurns: number;
+    invalidAttempts: number;
+    selectedCount?: number;
+  }
+): ProactiveCoachAlert | null {
+  const { viewerId, phase, buyWindow, viewerHand, contract, rules, players } = view;
+  const suggestion = suggestBestMove(view);
+
+  // 1. Crucial COMPRO! opportunity during buy window
+  if (phase === 'BUY_WINDOW' && buyWindow && buyWindow.eligibleBuyers.includes(viewerId)) {
+    const candidate = buyWindow.card;
+    const opensWithIt =
+      !view.viewerHasOpened && findPossibleOpenings([...viewerHand, candidate], contract, rules, 1).length > 0;
+    if (candidate.isJoker || opensWithIt) {
+      return {
+        reason: 'CRUCIAL_BUY',
+        urgency: 'critical',
+        headlineIt: candidate.isJoker
+          ? 'Occasione d’oro: c’è un Jolly negli scarti!'
+          : 'Compra questa carta: ti fa aprire subito!',
+        suggestion
+      };
+    }
+  }
+
+  // Only coach actively on the player's own turn during DRAW / PLAY
+  const isMyTurn = view.currentTurnPlayerId === viewerId;
+  if (!isMyTurn || (phase !== 'DRAW' && phase !== 'PLAY')) return null;
+
+  // 2. Invalid attempt recovery
+  if (context.invalidAttempts >= 1) {
+    return {
+      reason: 'INVALID_MOVE',
+      urgency: 'warning',
+      headlineIt: explainContractError(view),
+      suggestion
+    };
+  }
+
+  const opponents = players.filter((p) => p.id !== viewerId && !p.eliminated);
+  const minOppCards = opponents.length > 0 ? Math.min(...opponents.map((o) => o.handCount)) : 13;
+  const anyOppOpened = opponents.some((o) => o.hasOpened);
+  const myPoints = viewerHand.reduce((s, c) => s + cardPoints(c, rules, false), 0);
+
+  // 3. Danger: high deadwood or unopened while an opponent is close to closing (higher urgency than missed opening)
+  if (minOppCards <= 5 && (myPoints >= 75 || !view.viewerHasOpened)) {
+    return {
+      reason: 'DANGER_HIGH_POINTS',
+      urgency: 'critical',
+      headlineIt: !view.viewerHasOpened
+        ? `Attenzione: un avversario ha solo ${minOppCards} carte! Evita il +50 di mancata apertura.`
+        : `Attenzione: hai ${myPoints} punti in mano e un avversario sta per chiudere!`,
+      suggestion
+    };
+  }
+
+  // 4. Ready opening sitting in hand (especially while selecting to discard)
+  if (phase === 'PLAY' && !view.viewerHasOpened && suggestion.kind === 'OPEN') {
+    if ((context.selectedCount ?? 0) === 1 || context.hesitationSec >= 5 || minOppCards <= 7) {
+      return {
+        reason: 'MISSED_OPENING',
+        urgency: 'warning',
+        headlineIt: 'Hai già le carte giuste per aprire questa mano!',
+        suggestion
+      };
+    }
+  }
+
+  // 5. Unopened pressure after several turns
+  if (phase === 'PLAY' && !view.viewerHasOpened && context.unopenedTurns >= 3 && anyOppOpened) {
+    return {
+      reason: 'UNOPENED_PRESSURE',
+      urgency: 'info',
+      headlineIt: 'Un avversario ha già aperto: ecco la mossa consigliata per ridurre il rischio.',
+      suggestion
+    };
+  }
+
+  // 6. Player is hesitating on their turn
+  if (context.hesitationSec >= 10) {
+    return {
+      reason: 'HESITATION',
+      urgency: 'info',
+      headlineIt: 'Serve una mano? Ecco la giocata migliore adesso.',
+      suggestion
+    };
+  }
+
+  return null;
+}

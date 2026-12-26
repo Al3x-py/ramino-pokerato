@@ -7,6 +7,8 @@ import {
   createDeck,
   createGame,
   DEFAULT_RULES,
+  detectPlayerDifficulty,
+  explainContractError,
   findBestHandPartition,
   findPossibleOpenings,
   formatCard,
@@ -687,5 +689,82 @@ describe('Game State Machine, BUY_WINDOW, Joker Swap, Scoring & Anti-Cheat', () 
     const sRes = applyAction(gS, { type: 'DRAW_STOCK', playerId: gS.players[gS.currentTurnIndex]!.id });
     expect(sRes.ok).toBe(true);
     expect(sRes.state.lastHandSummary?.stalemate).toBe(true);
+  });
+
+  it('proactively detects player difficulty and explains contract errors', () => {
+    const g = createGame({
+      seed: 'coach-test',
+      players: [
+        { id: 'p0', name: 'Ale' },
+        { id: 'p1', name: 'Bot', isBot: true }
+      ]
+    });
+    const baseView = getPlayerView(g, 'p0');
+    expect(explainContractError(baseView)).toContain('Mano 1');
+
+    // Hesitation alert on player turn
+    const hes = detectPlayerDifficulty(
+      { ...baseView, currentTurnPlayerId: 'p0', phase: 'DRAW' },
+      { hesitationSec: 12, unopenedTurns: 0, invalidAttempts: 0 }
+    );
+    expect(hes?.reason).toBe('HESITATION');
+
+    // Missed opening alert
+    const missed = detectPlayerDifficulty(
+      {
+        ...baseView,
+        currentTurnPlayerId: 'p0',
+        phase: 'PLAY',
+        viewerHasOpened: false,
+        viewerHand: [c('k1', 13, 'S'), c('k2', 13, 'H'), c('4c', 4, 'C')]
+      },
+      { hesitationSec: 1, unopenedTurns: 0, invalidAttempts: 0, selectedCount: 1 }
+    );
+    expect(missed?.reason).toBe('MISSED_OPENING');
+
+    // Invalid move recovery
+    const inv = detectPlayerDifficulty(
+      { ...baseView, currentTurnPlayerId: 'p0', phase: 'PLAY' },
+      { hesitationSec: 0, unopenedTurns: 0, invalidAttempts: 1 }
+    );
+    expect(inv?.reason).toBe('INVALID_MOVE');
+
+    // Crucial buy alert for Joker
+    const buyAlert = detectPlayerDifficulty(
+      {
+        ...baseView,
+        phase: 'BUY_WINDOW',
+        currentTurnPlayerId: 'p1',
+        buyWindow: {
+          discarderId: 'p1',
+          card: j('joker-0'),
+          nextTurnPlayerId: 'p1',
+          buyRequests: [],
+          passedBuyers: [],
+          turnPlayerPassedPriority: false,
+          eligibleBuyers: ['p0']
+        }
+      },
+      { hesitationSec: 0, unopenedTurns: 0, invalidAttempts: 0 }
+    );
+    expect(buyAlert?.reason).toBe('CRUCIAL_BUY');
+
+    // Danger high points alert
+    const danger = detectPlayerDifficulty(
+      {
+        ...baseView,
+        currentTurnPlayerId: 'p0',
+        phase: 'PLAY',
+        viewerHasOpened: false,
+        viewerHand: [j('joker-0'), j('joker-1'), j('joker-2'), c('a1', 14, 'S')],
+        players: [
+          { ...baseView.players[0]!, handCount: 4 },
+          { ...baseView.players[1]!, handCount: 4, hasOpened: true }
+        ]
+      },
+      { hesitationSec: 0, unopenedTurns: 2, invalidAttempts: 0 }
+    );
+    expect(danger?.reason).toBe('DANGER_HIGH_POINTS');
+    expect(danger?.urgency).toBe('critical');
   });
 });

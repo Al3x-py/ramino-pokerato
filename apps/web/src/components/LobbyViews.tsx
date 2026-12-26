@@ -539,6 +539,18 @@ export function RulesEditorView() {
             <option value="system">Sistema</option>
           </select>
         </div>
+        <div className="toggle-row">
+          <label htmlFor="p-pace">Ritmo dei bot (tempi realistici)</label>
+          <select id="p-pace" value={st.gamePace} onChange={(e) => st.setPref('gamePace', e.target.value as 'REALISTIC' | 'RELAXED' | 'FAST')}>
+            <option value="REALISTIC">Reale (come giocatori veri)</option>
+            <option value="RELAXED">Calmo (extra tempo)</option>
+            <option value="FAST">Rapido</option>
+          </select>
+        </div>
+        <div className="toggle-row">
+          <label htmlFor="p-coach">Coach automatico (ti aiuta se esiti)</label>
+          <input id="p-coach" type="checkbox" checked={st.autoCoachEnabled} onChange={(e) => st.setPref('autoCoachEnabled', e.target.checked)} />
+        </div>
       </section>
     </div>
   );
