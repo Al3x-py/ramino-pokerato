@@ -276,7 +276,7 @@ export function createRaminoServer(): RaminoServerInstance {
           }
           scheduleNext(room);
           broadcastGameView(room);
-        }, 3200);
+        }, 1500);
       } else if (turnSeat?.isBot && !bw.turnPlayerPassedPriority) {
         // Wait briefly if a human buyer hasn't answered yet
         const humanPending = bw.eligibleBuyers.some((id) => {
@@ -292,7 +292,7 @@ export function createRaminoServer(): RaminoServerInstance {
             if (res.ok) room.game = res.state;
             scheduleNext(room);
             broadcastGameView(room);
-          }, 3000);
+          }, 1400);
         }
       }
 
@@ -315,9 +315,21 @@ export function createRaminoServer(): RaminoServerInstance {
 
     if (seat.isBot || !seat.connected) {
       room.turnDeadline = null;
-      const delay = seat.botProfile
-        ? Math.round((game.phase === 'DRAW' ? 5800 : 8800) + (1 - seat.botProfile.speed) * 2800)
-        : 6500;
+      const isComplex =
+        current.hasOpened &&
+        !(current.openedThisTurn && game.rules.noExtraMeldsOnOpenTurn) &&
+        game.tableMelds.length >= 2;
+      const speedJitter = seat.botProfile ? Math.round((1 - seat.botProfile.speed) * 800) : 400;
+      const delay =
+        game.phase === 'DRAW'
+          ? (isComplex ? 4500 : 3400) + speedJitter
+          : current.openedThisTurn
+            ? 2000
+            : !current.hasOpened
+              ? 4200 + speedJitter
+              : isComplex
+                ? 8000 + speedJitter
+                : 4200 + speedJitter;
       room.botTimer = setTimeout(() => {
         if (!room.game || room.game.phase === 'HAND_END' || room.game.phase === 'MATCH_END') return;
         const activeId = room.game.players[room.game.currentTurnIndex]!.id;

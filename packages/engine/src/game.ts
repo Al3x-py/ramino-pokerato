@@ -806,6 +806,9 @@ export function applyAction(
       if (action.playerId !== currentPlayer.id) return fail(origState, 'Not your turn');
       if (state.phase !== 'PLAY') return fail(origState, 'Not in play phase');
       if (!currentPlayer.hasOpened) return fail(origState, 'Must open first');
+      if (state.rules.noExtraMeldsOnOpenTurn && currentPlayer.openedThisTurn) {
+        return fail(origState, 'Nel turno di apertura puoi solo aprire e scartare (potrai calare altre giocate dal prossimo giro)');
+      }
 
       const cardMap = new Map(currentPlayer.hand.map((c) => [c.id, c]));
       const cards: PlayingCard[] = [];
@@ -850,6 +853,9 @@ export function applyAction(
       if (action.playerId !== currentPlayer.id) return fail(origState, 'Not your turn');
       if (state.phase !== 'PLAY') return fail(origState, 'Not in play phase');
       if (!currentPlayer.hasOpened) return fail(origState, 'Must open first');
+      if (state.rules.noExtraMeldsOnOpenTurn && currentPlayer.openedThisTurn) {
+        return fail(origState, 'Nel turno di apertura puoi solo aprire e scartare (potrai legare carte dal prossimo giro)');
+      }
 
       const meld = state.tableMelds.find((m) => m.id === action.meldId);
       if (!meld) return fail(origState, 'Meld not found');
@@ -893,6 +899,9 @@ export function applyAction(
       if (action.playerId !== currentPlayer.id) return fail(origState, 'Not your turn');
       if (state.phase !== 'PLAY') return fail(origState, 'Not in play phase');
       if (!currentPlayer.hasOpened) return fail(origState, 'Must open first');
+      if (state.rules.noExtraMeldsOnOpenTurn && currentPlayer.openedThisTurn) {
+        return fail(origState, 'Nel turno di apertura puoi solo aprire e scartare (potrai scambiare Jolly dal prossimo giro)');
+      }
 
       const meld = state.tableMelds.find((m) => m.id === action.meldId);
       if (!meld) return fail(origState, 'Meld not found');
@@ -942,8 +951,8 @@ export function applyAction(
     case 'DISCARD': {
       if (action.playerId !== currentPlayer.id) return fail(origState, 'Not your turn');
       if (state.phase !== 'PLAY') return fail(origState, 'Not in play phase');
-      if (state.pendingJokers.length > 0) {
-        return fail(origState, 'You must play swapped Joker before discarding');
+      if (state.rules.mustPlaySwappedJokerSameTurn && state.pendingJokers.length > 0) {
+        return fail(origState, 'Devi rigiocare il Jolly scambiato prima di scartare');
       }
       if (
         state.drewFromDiscardThisTurn &&
@@ -966,6 +975,7 @@ export function applyAction(
 
       const closedInHand = currentPlayer.openedThisTurn;
       currentPlayer.openedThisTurn = false;
+      state.pendingJokers = [];
       state.drewFromDiscardThisTurn = false;
       state.turnSnapshot = null;
 

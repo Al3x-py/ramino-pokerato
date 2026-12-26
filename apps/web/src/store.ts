@@ -17,6 +17,9 @@ import {
   createGame,
   createRngState,
   DEFAULT_RULES,
+  findFreeMelds,
+  findPossibleAttachments,
+  findPossibleJokerSwaps,
   formatCard,
   getPlayerView,
   normalizeRules,
@@ -188,31 +191,70 @@ let actionNoticeTimer: ReturnType<typeof setTimeout> | null = null;
 let wsClient: WebSocket | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 let handIntroPending = false;
+let meldsPlayedInCurrentTurn = 0;
+let lastTrackedTurnKey = '';
+let justPassedPriorityForPlayerId: string | null = null;
 
 function paceMultiplier(pace: GamePace): number {
-  if (pace === 'RELAXED') return 0.52; // ~8-10s "Medio"
-  if (pace === 'FAST') return 0.22;    // ~3-4s "Veloce"
-  return 1.0;                          // ~15-20s "Reale"
+  if (pace === 'RELAXED') return 0.62; // ~5-9s "Medio"
+  if (pace === 'FAST') return 0.25;    // ~2-4s "Rapido"
+  return 1.0;                          // 7-10s simple / 12-15s complex
 }
+
+type DelayStage =
+  | 'BUY_EVAL_QUICK'
+  | 'BUY_EVAL_SERIOUS'
+  | 'BUY_PRIORITY'
+  | 'DRAW_SIMPLE'
+  | 'DRAW_COMPLEX'
+  | 'PLAY_SIMPLE_DISCARD'
+  | 'PLAY_OPEN'
+  | 'PLAY_POST_OPEN_DISCARD'
+  | 'PLAY_COMPLEX_FIRST_MELD'
+  | 'PLAY_COMPLEX_EXTRA_MELD'
+  | 'PLAY_COMPLEX_DISCARD_AFTER_MELD'
+  | 'PLAY_COMPLEX_HOLD_DISCARD';
 
 function computeHumanBotDelayMs(
   profile: BotProfile,
-  stage: 'BUY_EVAL' | 'BUY_PRIORITY' | 'DRAW' | 'PLAY_OPEN' | 'PLAY_DISCARD',
+  stage: DelayStage,
   pace: GamePace
 ): number {
-  // Real human turn = DRAW (5.5-7.5s) + optional OPEN (3.5-5.2s) + PLAY_DISCARD (8.5-11.2s) = 15-20s!
-  const ranges: Record<typeof stage, [number, number]> = {
-    BUY_EVAL: [2800, 4200],
-    BUY_PRIORITY: [3200, 4500],
-    DRAW: [5500, 7500],
-    PLAY_OPEN: [3500, 5200],
-    PLAY_DISCARD: [8500, 11200]
+  // Simple turn (open & discard / draw & discard) = 7–10s total
+  // Complex turn (already opened, evaluating melds/attachments/swaps) = 12–15s total
+  const ranges: Record<DelayStage, [number, number]> = {
+    BUY_EVAL_QUICK: [1000, 1600],
+    BUY_EVAL_SERIOUS: [1900, 2700],
+    BUY_PRIORITY: [1100, 1700],
+    DRAW_SIMPLE: [3000, 4100],
+    DRAW_COMPLEX: [4200, 5200],
+    PLAY_SIMPLE_DISCARD: [4000, 5600],
+    PLAY_OPEN: [2400, 3200],
+    PLAY_POST_OPEN_DISCARD: [1700, 2400],
+    PLAY_COMPLEX_FIRST_MELD: [4200, 5200],
+    PLAY_COMPLEX_EXTRA_MELD: [1400, 2000],
+    PLAY_COMPLEX_DISCARD_AFTER_MELD: [3300, 4200],
+    PLAY_COMPLEX_HOLD_DISCARD: [7800, 9600]
   };
   const [min, max] = ranges[stage];
   const speedWeight = 1 - profile.speed;
   const base = min + (max - min) * (0.2 + speedWeight * 0.7);
   const jitter = 0.9 + Math.random() * 0.2;
-  return Math.max(900, Math.round(base * jitter * paceMultiplier(pace)));
+  return Math.max(700, Math.round(base * jitter * paceMultiplier(pace)));
+}
+
+function isComplexBotTurn(game: GameState, player: GameState['players'][number]): boolean {
+  if (player.openedThisTurn && game.rules.noExtraMeldsOnOpenTurn) return false;
+  if (!player.hasOpened) {
+    const contract = game.rules.handContracts[Math.min(game.handNumber - 1, game.rules.handContracts.length - 1)];
+    if (contract === 'HAND_CLOSE' && player.hand.length <= 6) return true;
+    return false;
+  }
+  if (game.tableMelds.length >= 2) return true;
+  if (findPossibleAttachments(player.hand, game.tableMelds, game.rules).length > 0) return true;
+  if (findPossibleJokerSwaps(player.hand, game.tableMelds).length > 0) return true;
+  if (findFreeMelds(player.hand, game.rules, true).length > 0) return true;
+  return false;
 }
 
 function summarizeActionForFeed(
@@ -251,13 +293,15 @@ function summarizeActionForFeed(
   }
 }
 
-const THINKING_BY_STAGE: Record<'BUY' | 'DRAW' | 'PLAY', string[]> = {
+const THINKING_BY_STAGE: Record<'BUY' | 'DRAW' | 'PLAY' | 'POST_OPEN' | 'COMPLEX', string[]> = {
   BUY: ['guarda bene lo scarto…', 'valuta se comprare…', 'conta gli acquisti rimasti…'],
   DRAW: ['osserva gli scarti…', 'controlla le sue carte…', 'decide dove pescare…'],
-  PLAY: ['conta i punti in mano…', 'cerca l’incastro giusto…', 'valuta cosa scartare…', 'controlla i giochi a terra…']
+  PLAY: ['conta i punti in mano…', 'prepara l’apertura…', 'valuta cosa scartare…'],
+  POST_OPEN: ['ha aperto: sceglie lo scarto…', 'controlla cosa scartare…'],
+  COMPLEX: ['valuta se calare o tenere il gioco…', 'ragiona sugli incastri a terra…', 'conta i punti e i rischi…']
 };
 
-function pickThinking(stage: 'BUY' | 'DRAW' | 'PLAY', step = 0): string {
+function pickThinking(stage: keyof typeof THINKING_BY_STAGE, step = 0): string {
   const list = THINKING_BY_STAGE[stage];
   return list[step % list.length]!;
 }
@@ -837,20 +881,21 @@ export const useGameStore = create<AppState>()(
           if (pendingBotBuyer) {
             const p = g.players.find((x) => x.id === pendingBotBuyer);
             const profile = p?.botProfileId ? getBotById(p.botProfileId) ?? BOT_ROSTER[0]! : BOT_ROSTER[0]!;
-            const delay = computeHumanBotDelayMs(profile, 'BUY_EVAL', st.gamePace);
+            const ctx = getOrCreateBotCtx(profile, g.seed);
+            const dec = chooseBotAction(getPlayerView(g, pendingBotBuyer), { ...ctx, rng: { ...ctx.rng } }, { deepThink: true });
+            const evalStage: DelayStage = dec.action.type === 'REQUEST_BUY' ? 'BUY_EVAL_SERIOUS' : 'BUY_EVAL_QUICK';
+            const delay = computeHumanBotDelayMs(profile, evalStage, st.gamePace);
             let step = 0;
             set({ botActivity: { playerId: pendingBotBuyer, statusText: pickThinking('BUY', 0), startedAt: Date.now(), durationMs: delay } });
             botThoughtInterval = setInterval(() => {
               step += 1;
               set((cur) => cur.botActivity?.playerId === pendingBotBuyer ? { botActivity: { ...cur.botActivity, statusText: pickThinking('BUY', step) } } : cur);
-            }, 2200);
+            }, 1400);
 
             botStepTimer = setTimeout(() => {
               if (botThoughtInterval) { clearInterval(botThoughtInterval); botThoughtInterval = null; }
               const cur = get().localGame;
               if (!cur || cur.phase !== 'BUY_WINDOW') return;
-              const ctx = getOrCreateBotCtx(profile, cur.seed);
-              const dec = chooseBotAction(getPlayerView(cur, pendingBotBuyer), ctx, { deepThink: true });
               ctx.rng = dec.rng;
               if (dec.action.type === 'REQUEST_BUY') {
                 get().setToast(`${p?.name ?? 'Bot'} vuole COMPRARE!`);
@@ -900,6 +945,9 @@ export const useGameStore = create<AppState>()(
               const ctx = getOrCreateBotCtx(nextProfile, cur.seed);
               const dec = chooseBotAction(getPlayerView(cur, curNext.id), ctx, { deepThink: true });
               ctx.rng = dec.rng;
+              if (dec.action.type === 'PASS_DISCARD_PRIORITY') {
+                justPassedPriorityForPlayerId = curNext.id;
+              }
               get().dispatchGameAction(dec.action);
             } else {
               get().dispatchGameAction({ type: 'RESOLVE_BUY_WINDOW' });
@@ -910,16 +958,22 @@ export const useGameStore = create<AppState>()(
 
         set({ buySecondsLeft: 0 });
         const current = g.players[g.currentTurnIndex]!;
+        const turnKey = `${g.handNumber}:${g.currentTurnIndex}`;
+        if (turnKey !== lastTrackedTurnKey || g.phase === 'DRAW') {
+          lastTrackedTurnKey = turnKey;
+          if (g.phase === 'DRAW') meldsPlayedInCurrentTurn = 0;
+        }
         if (!current.isBot) {
           handIntroPending = false;
+          justPassedPriorityForPlayerId = null;
           set({ botActivity: null });
           return;
         }
 
-        // Give the human player 4.5s at the start of every hand to read the goal & inspect their 13 cards
+        // Give the human player 3.2s at the start of every hand to read the goal & inspect their 13 cards
         if (handIntroPending) {
           handIntroPending = false;
-          const introMs = st.gamePace === 'FAST' ? 1200 : 4500;
+          const introMs = st.gamePace === 'FAST' ? 1000 : 3200;
           set({ botActivity: { playerId: current.id, statusText: 'guarda le sue carte…', startedAt: Date.now(), durationMs: introMs } });
           botStepTimer = setTimeout(() => {
             get().stepBotsIfNeeded();
@@ -929,14 +983,37 @@ export const useGameStore = create<AppState>()(
 
         const profile = current.botProfileId ? getBotById(current.botProfileId) ?? BOT_ROSTER[0]! : BOT_ROSTER[0]!;
         const ctx = getOrCreateBotCtx(profile, g.seed);
-        const stage =
-          g.phase === 'DRAW'
-            ? 'DRAW'
-            : !current.hasOpened
-              ? 'PLAY_OPEN'
-              : 'PLAY_DISCARD';
-        const delay = computeHumanBotDelayMs(profile, stage, st.gamePace);
-        const thoughtStage = g.phase === 'DRAW' ? 'DRAW' : 'PLAY';
+        const complexTurn = isComplexBotTurn(g, current);
+        const dec = chooseBotAction(getPlayerView(g, current.id), { ...ctx, rng: { ...ctx.rng } }, { deepThink: true });
+
+        let stage: DelayStage;
+        let thoughtStage: keyof typeof THINKING_BY_STAGE;
+        if (g.phase === 'DRAW') {
+          stage = complexTurn ? 'DRAW_COMPLEX' : 'DRAW_SIMPLE';
+          thoughtStage = 'DRAW';
+        } else if (current.openedThisTurn) {
+          stage = 'PLAY_POST_OPEN_DISCARD';
+          thoughtStage = 'POST_OPEN';
+        } else if (dec.action.type === 'OPEN_HAND') {
+          stage = 'PLAY_OPEN';
+          thoughtStage = 'PLAY';
+        } else if (dec.action.type === 'PLAY_MELD' || dec.action.type === 'ATTACH_CARDS' || dec.action.type === 'REPLACE_JOKER') {
+          stage = meldsPlayedInCurrentTurn === 0 ? 'PLAY_COMPLEX_FIRST_MELD' : 'PLAY_COMPLEX_EXTRA_MELD';
+          thoughtStage = 'COMPLEX';
+        } else if (complexTurn) {
+          stage = meldsPlayedInCurrentTurn > 0 ? 'PLAY_COMPLEX_DISCARD_AFTER_MELD' : 'PLAY_COMPLEX_HOLD_DISCARD';
+          thoughtStage = 'COMPLEX';
+        } else {
+          stage = 'PLAY_SIMPLE_DISCARD';
+          thoughtStage = 'PLAY';
+        }
+
+        let delay = computeHumanBotDelayMs(profile, stage, st.gamePace);
+        if (g.phase === 'DRAW' && justPassedPriorityForPlayerId === current.id) {
+          justPassedPriorityForPlayerId = null;
+          delay = Math.max(Math.round(900 * paceMultiplier(st.gamePace)), delay - Math.round(1200 * paceMultiplier(st.gamePace)));
+        }
+
         let thoughtIdx = 0;
         set({
           botActivity: {
@@ -949,16 +1026,18 @@ export const useGameStore = create<AppState>()(
         botThoughtInterval = setInterval(() => {
           thoughtIdx += 1;
           set((cur) => cur.botActivity?.playerId === current.id ? { botActivity: { ...cur.botActivity, statusText: pickThinking(thoughtStage, thoughtIdx) } } : cur);
-        }, 2800);
+        }, 2600);
 
         botStepTimer = setTimeout(() => {
           if (botThoughtInterval) { clearInterval(botThoughtInterval); botThoughtInterval = null; }
           const cur = get().localGame;
           if (!cur || cur.phase === 'HAND_END' || cur.phase === 'MATCH_END') return;
           const actP = cur.players[cur.currentTurnIndex]!;
-          if (!actP.isBot) return;
-          const dec = chooseBotAction(getPlayerView(cur, actP.id), ctx, { deepThink: true });
+          if (!actP.isBot || actP.id !== current.id) return;
           ctx.rng = dec.rng;
+          if (dec.action.type === 'PLAY_MELD' || dec.action.type === 'ATTACH_CARDS' || dec.action.type === 'REPLACE_JOKER') {
+            meldsPlayedInCurrentTurn += 1;
+          }
           const ok = get().dispatchGameAction(dec.action);
           if (!ok) {
             if (cur.phase === 'DRAW') {

@@ -495,6 +495,10 @@ export function RulesEditorView() {
           <input id="r-maxbuy" type="number" min={0} max={6} value={draft.maxBuysPerHand} onChange={(e) => patch('maxBuysPerHand', Number(e.target.value))} style={{ width: 72 }} />
         </div>
         <div className="toggle-row">
+          <label htmlFor="r-noextra">Nel turno di apertura si può solo aprire e scartare</label>
+          <input id="r-noextra" type="checkbox" checked={draft.noExtraMeldsOnOpenTurn} onChange={(e) => patch('noExtraMeldsOnOpenTurn', e.target.checked)} />
+        </div>
+        <div className="toggle-row">
           <label htmlFor="r-elim">Modalità eliminazione a 301 punti</label>
           <input id="r-elim" type="checkbox" checked={draft.eliminationThreshold === 301} onChange={(e) => patch('eliminationThreshold', e.target.checked ? 301 : null)} />
         </div>
@@ -542,9 +546,9 @@ export function RulesEditorView() {
         <div className="toggle-row">
           <label htmlFor="p-pace">Ritmo dei bot (tempi realistici)</label>
           <select id="p-pace" value={st.gamePace} onChange={(e) => st.setPref('gamePace', e.target.value as 'REALISTIC' | 'RELAXED' | 'FAST')}>
-            <option value="REALISTIC">Reale (15–20s per turno)</option>
-            <option value="RELAXED">Medio (8–10s)</option>
-            <option value="FAST">Rapido (3–4s)</option>
+            <option value="REALISTIC">Intelligente (7–10s apertura, 12–15s ragionato)</option>
+            <option value="RELAXED">Medio (5–9s)</option>
+            <option value="FAST">Rapido (2–4s)</option>
           </select>
         </div>
         <div className="toggle-row">
@@ -674,7 +678,7 @@ export function StatsAndReplayView() {
 const TUTORIAL_STEPS = [
   {
     title: '1. Le 8 Mani Progressive di Poker',
-    body: 'Ogni partita completa dura 8 mani. Devi aprire esattamente con la combinazione della mano: Coppia (J-Q-K-A) → Doppia Coppia → Tris → Full → Scala → Poker → Scala Colore → Chiusura in mano.'
+    body: 'Ogni partita completa dura 8 mani. Devi aprire esattamente con la combinazione della mano: Coppia (J-Q-K-A) → Doppia Coppia → Tris → Full → Scala → Poker → Scala Colore → Chiusura in mano. Nel turno in cui apri cali solo l’apertura e scarti; dal giro successivo puoi calare altre giocate o legare carte.'
   },
   {
     title: '2. La Regola "COMPRO!" fuori turno',

@@ -62,6 +62,8 @@ export interface RulesConfig {
   allowJokerInOpening: boolean;
   allowJokerInStraightFlush: boolean;
   discardPickupBeforeOpenMustOpen: boolean;
+  noExtraMeldsOnOpenTurn: boolean;
+  mustPlaySwappedJokerSameTurn: boolean;
   buyEnabled: boolean;
   buyWindowMs: number;
   buyPenaltyCards: 1 | 2;

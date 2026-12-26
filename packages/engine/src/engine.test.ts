@@ -359,7 +359,8 @@ describe('Game State Machine, BUY_WINDOW, Joker Swap, Scoring & Anti-Cheat', () 
       players: [
         { id: 'p0', name: 'A' },
         { id: 'p1', name: 'B' }
-      ]
+      ],
+      rules: { mustPlaySwappedJokerSameTurn: true }
     });
     // Arrange deterministic opening meld containing a Joker on table
     g.currentTurnIndex = 0;
@@ -412,6 +413,48 @@ describe('Game State Machine, BUY_WINDOW, Joker Swap, Scoring & Anti-Cheat', () 
     expect(undone.ok).toBe(true);
     expect(undone.state.pendingJokers).toHaveLength(0);
     expect(undone.state.players[0]!.hand.some((x) => x.id === '6h')).toBe(true);
+
+    // Under DEFAULT_RULES (mustPlaySwappedJokerSameTurn: false), player can swap a Joker and keep it in hand while discarding
+    const gFree = createGame({
+      seed: 'swap-free-test',
+      players: [
+        { id: 'p0', name: 'A' },
+        { id: 'p1', name: 'B' }
+      ]
+    });
+    gFree.currentTurnIndex = 0;
+    gFree.phase = 'PLAY';
+    gFree.players[0]!.hasOpened = true;
+    gFree.tableMelds = [
+      {
+        id: 'm-1-1',
+        ownerId: 'p1',
+        kind: 'RUN',
+        handNumber: 1,
+        cards: [
+          { card: c('5h', 5, 'H'), asRank: 5, asSuit: 'H' },
+          { card: j('joker-0'), asRank: 6, asSuit: 'H' },
+          { card: c('7h', 7, 'H'), asRank: 7, asSuit: 'H' }
+        ]
+      }
+    ];
+    gFree.players[0]!.hand = [c('6h', 6, 'H'), c('8h', 8, 'H'), c('9c', 9, 'C')];
+    const freeSwap = applyAction(gFree, {
+      type: 'REPLACE_JOKER',
+      playerId: 'p0',
+      meldId: 'm-1-1',
+      jokerCardId: 'joker-0',
+      replacementCardId: '6h'
+    });
+    expect(freeSwap.ok).toBe(true);
+    const freeDiscard = applyAction(freeSwap.state, {
+      type: 'DISCARD',
+      playerId: 'p0',
+      cardId: '9c'
+    });
+    expect(freeDiscard.ok).toBe(true);
+    expect(freeDiscard.state.players[0]!.hand.some((x) => x.id === 'joker-0')).toBe(true);
+    expect(freeDiscard.state.pendingJokers).toHaveLength(0);
   });
 
   it('doubles opponent scores on closed-in-hand win (chiusura in mano) and applies +50 unopened penalty', () => {
@@ -524,6 +567,18 @@ describe('Game State Machine, BUY_WINDOW, Joker Swap, Scoring & Anti-Cheat', () 
     };
     expect(suggestBestMove(discView).kind).toBe('DISCARD');
 
+    // Tutor DISCARD hint immediately after opening (noExtraMeldsOnOpenTurn: true) even when holding a Tris & Joker
+    const justOpenedView = {
+      ...openView,
+      viewerHasOpened: true,
+      viewerOpenedThisTurn: true,
+      viewerHand: [c('7s', 7, 'S'), c('7h', 7, 'H'), c('7d', 7, 'D'), j('joker-0'), c('2c', 2, 'C')],
+      tableMelds: []
+    };
+    const justOpenedHint = suggestBestMove(justOpenedView);
+    expect(justOpenedHint.kind).toBe('DISCARD');
+    expect(justOpenedHint.reasonIt).toContain('prossimo giro');
+
     // Tutor BUY_WINDOW hints
     const buyView = {
       ...view,
@@ -577,7 +632,7 @@ describe('Game State Machine, BUY_WINDOW, Joker Swap, Scoring & Anti-Cheat', () 
         { id: 'p0', name: 'A' },
         { id: 'p1', name: 'B' }
       ],
-      rules: { eliminationThreshold: 301, totalHands: 8, allowCloseWithoutDiscard: false }
+      rules: { eliminationThreshold: 301, totalHands: 8, allowCloseWithoutDiscard: false, noExtraMeldsOnOpenTurn: false }
     });
     g.currentTurnIndex = 0;
     g.phase = 'PLAY';
@@ -625,6 +680,68 @@ describe('Game State Machine, BUY_WINDOW, Joker Swap, Scoring & Anti-Cheat', () 
     expect(drStock.state.events.some((e) => e.type === 'RESHUFFLE')).toBe(true);
   });
 
+  it('blocks extra melds/attachments/joker swaps on the opening turn and allows them from the next round, while always permitting free discard with Jokers in hand', () => {
+    let g = createGame({
+      seed: 'open-turn-lock',
+      players: [
+        { id: 'p0', name: 'Ale' },
+        { id: 'p1', name: 'Bot', isBot: true }
+      ]
+    });
+    g.currentTurnIndex = 0;
+    g.phase = 'PLAY';
+    g.tableMelds = [
+      {
+        id: 'm-opp-1',
+        ownerId: 'p1',
+        kind: 'RUN',
+        handNumber: 1,
+        cards: [
+          { card: c('5h', 5, 'H'), asRank: 5, asSuit: 'H' },
+          { card: j('joker-1'), asRank: 6, asSuit: 'H' },
+          { card: c('7h', 7, 'H'), asRank: 7, asSuit: 'H' }
+        ]
+      }
+    ];
+    g.players[0]!.hand = [
+      c('k1', 13, 'S'), c('k2', 13, 'H'),
+      c('9s', 9, 'S'), c('9h', 9, 'H'), c('9d', 9, 'D'),
+      c('8h', 8, 'H'), c('6h', 6, 'H'), j('joker-0'), c('2d', 2, 'D')
+    ];
+
+    const opened = applyAction(g, { type: 'OPEN_HAND', playerId: 'p0', groups: [['k1', 'k2']] });
+    expect(opened.ok).toBe(true);
+    g = opened.state;
+
+    // On opening turn, extra melds / attachments / joker swaps must all be rejected
+    expect(applyAction(g, { type: 'PLAY_MELD', playerId: 'p0', cardIds: ['9s', '9h', '9d'] }).ok).toBe(false);
+    expect(applyAction(g, { type: 'ATTACH_CARDS', playerId: 'p0', meldId: 'm-opp-1', cardIds: ['8h'] }).ok).toBe(false);
+    expect(
+      applyAction(g, {
+        type: 'REPLACE_JOKER',
+        playerId: 'p0',
+        meldId: 'm-opp-1',
+        jokerCardId: 'joker-1',
+        replacementCardId: '6h'
+      }).ok
+    ).toBe(false);
+
+    // Player can freely discard even while keeping Tris and Joker in hand
+    const disc = applyAction(g, { type: 'DISCARD', playerId: 'p0', cardId: '2d' });
+    expect(disc.ok).toBe(true);
+    g = disc.state;
+
+    // Opponent takes their turn
+    g = applyAction(g, { type: 'DRAW_STOCK', playerId: 'p1' }).state;
+    g = applyAction(g, { type: 'DISCARD', playerId: 'p1', cardId: g.players[1]!.hand[0]!.id }).state;
+
+    // On player's second turn, extra melds and attachments are allowed
+    g = applyAction(g, { type: 'DRAW_STOCK', playerId: 'p0' }).state;
+    expect(applyAction(g, { type: 'PLAY_MELD', playerId: 'p0', cardIds: ['9s', '9h', '9d'] }).ok).toBe(true);
+    g = applyAction(g, { type: 'PLAY_MELD', playerId: 'p0', cardIds: ['9s', '9h', '9d'] }).state;
+    expect(applyAction(g, { type: 'ATTACH_CARDS', playerId: 'p0', meldId: 'm-opp-1', cardIds: ['8h'] }).ok).toBe(true);
+  });
+
   it('handles PASS_BUY, DRAW_DISCARD, and rejects invalid/out-of-turn actions cleanly', () => {
     let g = createGame({
       seed: 'edge-cases',
@@ -632,15 +749,26 @@ describe('Game State Machine, BUY_WINDOW, Joker Swap, Scoring & Anti-Cheat', () 
         { id: 'p0', name: 'A' },
         { id: 'p1', name: 'B' },
         { id: 'p2', name: 'C' }
-      ]
+      ],
+      rules: { discardPickupBeforeOpenMustOpen: true }
     });
     expect(applyAction(g, { type: 'DRAW_STOCK', playerId: 'p0' }).ok).toBe(false);
     g = applyAction(g, { type: 'DRAW_DISCARD', playerId: 'p1' }).state;
-    // Cannot discard after drawing from discard before opening
+    // Cannot discard after drawing from discard before opening when rule is enabled
     expect(applyAction(g, { type: 'DISCARD', playerId: 'p1', cardId: g.players[1]!.hand[0]!.id }).ok).toBe(false);
     // Undo restores DRAW phase
     g = applyAction(g, { type: 'RESET_TURN', playerId: 'p1' }).state;
     expect(g.phase).toBe('DRAW');
+
+    // Under DEFAULT_RULES (discardPickupBeforeOpenMustOpen: false), picking up from discard and discarding freely succeeds
+    let gFreePickup = createGame({
+      seed: 'free-pickup',
+      players: [{ id: 'p0', name: 'A' }, { id: 'p1', name: 'B' }]
+    });
+    gFreePickup = applyAction(gFreePickup, { type: 'DRAW_DISCARD', playerId: 'p1' }).state;
+    expect(
+      applyAction(gFreePickup, { type: 'DISCARD', playerId: 'p1', cardId: gFreePickup.players[1]!.hand[0]!.id }).ok
+    ).toBe(true);
 
     g = applyAction(g, { type: 'DRAW_STOCK', playerId: 'p1' }).state;
     g = applyAction(g, { type: 'DISCARD', playerId: 'p1', cardId: g.players[1]!.hand[0]!.id }).state;

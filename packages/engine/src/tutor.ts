@@ -204,7 +204,8 @@ export function suggestBestMove(view: PlayerGameView): TutorSuggestion {
           confidence: 0.88
         };
       }
-    } else {
+    } else if (!(view.viewerOpenedThisTurn && rules.noExtraMeldsOnOpenTurn)) {
+      const mustUseJoker = rules.mustPlaySwappedJokerSameTurn && view.pendingJokers.length > 0;
       const swaps = findPossibleJokerSwaps(hand, tableMelds);
       if (swaps.length > 0) {
         const s = swaps[0]!;
@@ -214,12 +215,14 @@ export function suggestBestMove(view: PlayerGameView): TutorSuggestion {
           jokerCardId: s.jokerCardId,
           cardIds: [s.replacementCardId],
           titleIt: `Sostituisci Jolly con ${formatCard(s.card)}`,
-          reasonIt: 'Recuperi un Jolly prezioso dal tavolo (ricorda: dovrai rigiocarlo nello stesso turno).',
+          reasonIt: rules.mustPlaySwappedJokerSameTurn
+            ? 'Recuperi un Jolly prezioso dal tavolo (ricorda: dovrai rigiocarlo nello stesso turno).'
+            : 'Recuperi un Jolly prezioso dal tavolo: puoi anche tenerlo in mano per un’altra giocata.',
           confidence: 0.8
         };
       }
 
-      const freeMelds = findFreeMelds(hand, rules, view.pendingJokers.length > 0);
+      const freeMelds = findFreeMelds(hand, rules, mustUseJoker);
       if (freeMelds.length > 0) {
         const m = freeMelds[0]!;
         return {
@@ -231,7 +234,8 @@ export function suggestBestMove(view: PlayerGameView): TutorSuggestion {
         };
       }
 
-      const atts = findPossibleAttachments(hand, tableMelds, rules);
+      const allAtts = findPossibleAttachments(hand, tableMelds, rules);
+      const atts = hand.length <= 2 ? allAtts : allAtts.filter((a) => !a.card.isJoker);
       if (atts.length > 0 && hand.length > 1) {
         const a = atts[0]!;
         return {
@@ -251,11 +255,14 @@ export function suggestBestMove(view: PlayerGameView): TutorSuggestion {
       return cardSynergyScore(a, hand, rules) - cardSynergyScore(b, hand, rules);
     });
     const worst = candidates[0]!;
+    const openedJustNow = view.viewerHasOpened && view.viewerOpenedThisTurn && rules.noExtraMeldsOnOpenTurn;
     return {
       kind: 'DISCARD',
       cardIds: [worst.id],
       titleIt: `Scarta ${formatCard(worst)}`,
-      reasonIt: `${formatCard(worst)} è la carta meno utile per le combinazioni e pesa ${cardPoints(worst, rules)} punti in mano.`,
+      reasonIt: openedJustNow
+        ? 'Hai appena aperto: in questo primo giro dopo l’apertura si scarta soltanto. Dal prossimo giro potrai calare altre giocate.'
+        : `${formatCard(worst)} è la carta meno utile per le combinazioni e pesa ${cardPoints(worst, rules)} punti in mano.`,
       confidence: 0.78
     };
   }
@@ -442,10 +449,10 @@ export function buildPreTurnCoachTip(view: PlayerGameView): {
     };
   }
 
-  const atts = findPossibleAttachments(hand, tableMelds, rules);
+  const atts = findPossibleAttachments(hand, tableMelds, rules).filter((a) => !a.card.isJoker);
   if (atts.length > 0) {
     return {
-      statusIt: `Al tuo turno puoi attaccare ${formatCard(atts[0]!.card)} sul tavolo!`,
+      statusIt: `Al tuo turno puoi legare ${formatCard(atts[0]!.card)} sul tavolo!`,
       cardIds: [atts[0]!.cardId],
       readyToOpen: false
     };

@@ -169,13 +169,11 @@ export function chooseBotAction(
         !view.viewerHasOpened && findPossibleOpenings(withCard, contract, rules, 1).length > 0;
       const attWithIt =
         view.viewerHasOpened && findPossibleAttachments([candidate], tableMelds, rules).length > 0;
-      const fit = contractFitScore(candidate, view);
 
       const shouldClaim =
         candidate.isJoker ||
         opensWithIt ||
-        (view.viewerHasOpened && (attWithIt || fit >= 18)) ||
-        (!view.viewerHasOpened && opensWithIt);
+        (view.viewerHasOpened && attWithIt);
 
       if (shouldClaim && (!rules.discardPickupBeforeOpenMustOpen || view.viewerHasOpened || opensWithIt)) {
         return {
@@ -225,8 +223,7 @@ export function chooseBotAction(
       if (canPickup) {
         const attWithIt =
           view.viewerHasOpened && findPossibleAttachments([candidate], tableMelds, rules).length > 0;
-        const strongFit = contractFitScore(candidate, view) >= 18;
-        if (candidate.isJoker || opensWithIt || attWithIt || strongFit) {
+        if (candidate.isJoker || opensWithIt || attWithIt) {
           return { action: { type: 'DRAW_DISCARD', playerId: viewerId }, rng };
         }
       }
@@ -236,8 +233,8 @@ export function chooseBotAction(
 
   // 3. PLAY phase
   if (phase === 'PLAY' && view.currentTurnPlayerId === viewerId) {
-    // Handle mandatory pending Joker reuse first!
-    if (view.pendingJokers.length > 0) {
+    // Handle mandatory pending Joker reuse first (only when house rule requires it)!
+    if (rules.mustPlaySwappedJokerSameTurn && view.pendingJokers.length > 0) {
       const freeMelds = findFreeMelds(hand, rules, true);
       const withPending = freeMelds.find((m) => m.some((c) => view.pendingJokers.includes(c.id)));
       if (withPending) {
@@ -307,8 +304,16 @@ export function chooseBotAction(
           }
         }
       }
-    } else {
-      // Already opened: consider Joker swap only if holding no other Joker and can immediately reuse on another meld
+    } else if (!(rules.noExtraMeldsOnOpenTurn && view.viewerOpenedThisTurn)) {
+      const minOppCards = Math.min(
+        ...view.players.filter((p) => p.id !== viewerId).map((p) => p.handCount)
+      );
+      const canHoldStrategically =
+        minOppCards >= 6 &&
+        hand.length > 4 &&
+        (ctx.profile.jokerHoarding > 0.65 || ctx.profile.riskTolerance > 0.68);
+
+      // Already opened (from a previous turn): consider Joker swap only if holding no other Joker and can immediately reuse on another meld
       if (skill > 0.55 && !hand.some((c) => c.isJoker)) {
         const swaps = findPossibleJokerSwaps(hand, tableMelds);
         if (swaps.length > 0 && hand.length >= 4) {
@@ -319,7 +324,7 @@ export function chooseBotAction(
           const canReuse = findFreeMelds(withJoker, rules, true).some((m) =>
             m.some((c) => c.id === s.jokerCardId)
           );
-          if (canReuse) {
+          if (canReuse || !rules.mustPlaySwappedJokerSameTurn) {
             return {
               action: {
                 type: 'REPLACE_JOKER',
@@ -334,8 +339,9 @@ export function chooseBotAction(
         }
       }
 
-      // Lay free melds
-      const freeMelds = findFreeMelds(hand, rules, ctx.profile.jokerHoarding < 0.65 || hand.length <= 5);
+      // Lay free melds (optionally holding Joker-containing melds when taking a calculated risk)
+      const allowJokerMeld = (!canHoldStrategically && ctx.profile.jokerHoarding < 0.65) || hand.length <= 5;
+      const freeMelds = findFreeMelds(hand, rules, allowJokerMeld);
       if (freeMelds.length > 0) {
         const chosen = freeMelds[0]!;
         return {
@@ -344,11 +350,15 @@ export function chooseBotAction(
         };
       }
 
-      // Attach single cards to table melds
+      // Attach single cards to table melds (never waste a Joker unless closing; may hold high-synergy cards strategically)
       const atts = findPossibleAttachments(hand, tableMelds, rules);
       if (atts.length > 0) {
-        const nonJokerAtt = atts.find((a) => !a.card.isJoker);
-        const pickAtt = nonJokerAtt ?? (hand.length <= 2 ? atts[0] : undefined);
+        const candidateAtts = atts.filter((a) => {
+          if (a.card.isJoker) return hand.length <= 2;
+          if (canHoldStrategically && cardSynergyScore(a.card, hand, rules) > 12) return false;
+          return true;
+        });
+        const pickAtt = candidateAtts[0];
         if (pickAtt) {
           return {
             action: {

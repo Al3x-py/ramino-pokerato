@@ -209,15 +209,22 @@ export function GameTable() {
     return findPossibleOpenings(view.viewerHand, view.contract, view.rules, 3);
   }, [view]);
 
+  const lockedAfterOpen = Boolean(
+    view &&
+      view.viewerHasOpened &&
+      view.viewerOpenedThisTurn &&
+      view.rules.noExtraMeldsOnOpenTurn
+  );
+
   const possibleAttachments = useMemo(() => {
-    if (!view || !view.viewerHasOpened) return [];
+    if (!view || !view.viewerHasOpened || lockedAfterOpen) return [];
     return findPossibleAttachments(view.viewerHand, view.tableMelds, view.rules);
-  }, [view]);
+  }, [view, lockedAfterOpen]);
 
   const possibleSwaps = useMemo(() => {
-    if (!view || !view.viewerHasOpened) return [];
+    if (!view || !view.viewerHasOpened || lockedAfterOpen) return [];
     return findPossibleJokerSwaps(view.viewerHand, view.tableMelds);
-  }, [view]);
+  }, [view, lockedAfterOpen]);
 
   const preTurnTip = useMemo(() => {
     if (!view) return null;
@@ -314,14 +321,16 @@ export function GameTable() {
           st.dispatchGameAction({ type: 'RESET_TURN', playerId: view.viewerId });
         }
       } else if (k === 'enter') {
-        if (view.phase === 'PLAY' && isMyTurn && !view.viewerHasOpened && possibleOpenings.length > 0) {
-          st.dispatchGameAction({
-            type: 'OPEN_HAND',
-            playerId: view.viewerId,
-            groups: possibleOpenings[0]!.map((g) => g.map((c) => c.id))
-          });
-        } else if (view.phase === 'PLAY' && isMyTurn && st.selectedIds.length === 1) {
-          st.dispatchGameAction({ type: 'DISCARD', playerId: view.viewerId, cardId: st.selectedIds[0]! });
+        if (view.phase === 'PLAY' && isMyTurn) {
+          if (st.selectedIds.length === 1) {
+            st.dispatchGameAction({ type: 'DISCARD', playerId: view.viewerId, cardId: st.selectedIds[0]! });
+          } else if (!view.viewerHasOpened && possibleOpenings.length > 0 && st.selectedIds.length === 0) {
+            st.dispatchGameAction({
+              type: 'OPEN_HAND',
+              playerId: view.viewerId,
+              groups: possibleOpenings[0]!.map((g) => g.map((c) => c.id))
+            });
+          }
         }
       }
     };
@@ -436,7 +445,12 @@ export function GameTable() {
   const handleDiscard = () => {
     if (!inPlayStep) return;
     if (st.selectedIds.length !== 1) {
-      st.setToast('Tocca prima 1 carta nella tua mano per scartarla');
+      const nonJoker = orderedHand.find((c) => !c.isJoker) ?? orderedHand[0];
+      if (nonJoker) {
+        st.clearSelection();
+        st.toggleCardSelect(nonJoker.id);
+      }
+      st.setToast('Carta evidenziata: premi di nuovo Scarta (o tocca un’altra carta) per scartare e tenere il resto in mano');
       return;
     }
     st.dispatchGameAction({
@@ -488,14 +502,14 @@ export function GameTable() {
               st.setPref('gamePace', next);
               st.setToast(
                 next === 'REALISTIC'
-                  ? 'Ritmo: Reale (15–20s per turno)'
+                  ? 'Ritmo intelligente: 7–10s turni rapidi, 12–15s ragionati'
                   : next === 'RELAXED'
-                    ? 'Ritmo: Medio (8–10s per turno)'
-                    : 'Ritmo: Rapido (3–4s per turno)'
+                    ? 'Ritmo: Medio (5–9s)'
+                    : 'Ritmo: Rapido (2–4s)'
               );
             }}
           >
-            {st.gamePace === 'REALISTIC' ? '🐢 Reale (15–20s)' : st.gamePace === 'RELAXED' ? '⚖️ Medio' : '⚡ Rapido'}
+            {st.gamePace === 'REALISTIC' ? '🧠 Reale (7–15s)' : st.gamePace === 'RELAXED' ? '⚖️ Medio' : '⚡ Rapido'}
           </button>
           <button
             type="button"
@@ -583,8 +597,12 @@ export function GameTable() {
                   const owner = view.players.find((p) => p.id === m.ownerId)?.name ?? '';
                   const isAttachTarget =
                     view.viewerHasOpened &&
+                    !lockedAfterOpen &&
                     inPlayStep &&
-                    (possibleAttachments.some((a) => a.meldId === m.id && (st.selectedIds.length === 0 || st.selectedIds.includes(a.cardId))) ||
+                    (possibleAttachments.some((a) =>
+                      a.meldId === m.id &&
+                      (st.selectedIds.includes(a.cardId) || (st.selectedIds.length === 0 && !a.card.isJoker))
+                    ) ||
                       possibleSwaps.some((s) => s.meldId === m.id));
                   return (
                     <div
@@ -711,8 +729,8 @@ export function GameTable() {
           {isMyTurn && (
             <div className="step-tracker" aria-label="Fasi del turno">
               <span className={`step-chip ${mustDrawNow ? 'now' : 'done'}`}>① Pesca</span>
-              <span className={`step-chip ${inPlayStep && (possibleOpenings.length > 0 || possibleAttachments.length > 0) ? 'now' : inPlayStep ? 'opt' : ''}`}>
-                ② Apri/Cala
+              <span className={`step-chip ${inPlayStep && !lockedAfterOpen && (possibleOpenings.length > 0 || possibleAttachments.length > 0) ? 'now' : lockedAfterOpen ? 'done' : inPlayStep ? 'opt' : ''}`}>
+                {lockedAfterOpen ? '② Aperto ✓ (altre giocate dal 2° giro)' : '② Apri/Cala'}
               </span>
               <span className={`step-chip ${inPlayStep ? 'now' : ''}`}>③ Scarta 1</span>
             </div>
@@ -861,23 +879,25 @@ export function GameTable() {
               <button
                 type="button"
                 className={possibleOpenings.length > 0 && !view.viewerHasOpened ? 'btn btn-gold' : 'btn btn-primary'}
-                disabled={!inPlayStep}
+                disabled={!inPlayStep || lockedAfterOpen}
                 onClick={handleOpenOrMeld}
               >
-                {!view.viewerHasOpened
-                  ? possibleOpenings.length > 0
-                    ? `${t.openCta} ✨`
-                    : t.openCta
-                  : st.selectedIds.length >= 3
-                    ? t.meldCta
-                    : t.attachCta}
+                {lockedAfterOpen
+                  ? 'Aperto ✓ (cala dal 2° giro)'
+                  : !view.viewerHasOpened
+                    ? possibleOpenings.length > 0
+                      ? `${t.openCta} ✨`
+                      : t.openCta
+                    : st.selectedIds.length >= 3
+                      ? t.meldCta
+                      : t.attachCta}
                 <span className="kbd-hint">↵</span>
               </button>
 
               <button
                 type="button"
                 className="btn btn-danger"
-                disabled={!inPlayStep || st.selectedIds.length !== 1}
+                disabled={!inPlayStep}
                 onClick={handleDiscard}
               >
                 {selectedSingleCard ? `Scarta ${formatCard(selectedSingleCard)}` : 'Scarta'}
