@@ -41,7 +41,7 @@ if (dsn && import.meta.env.PROD) {
   Sentry.init({
     dsn,
     environment: import.meta.env.MODE,
-    release: 'ramino-pokerato@1.3.1',
+    release: 'ramino-pokerato@1.3.2',
     tracesSampleRate: 0.2
   });
 }

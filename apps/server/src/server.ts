@@ -451,7 +451,7 @@ export function createRaminoServer(): RaminoServerInstance {
     if (url.pathname === '/api/health' && req.method === 'GET') {
       pruneStaleRooms();
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, rooms: rooms.size, bots: BOT_ROSTER.length, version: '1.3.1' }));
+      res.end(JSON.stringify({ ok: true, rooms: rooms.size, bots: BOT_ROSTER.length, version: '1.3.2' }));
       return;
     }
 

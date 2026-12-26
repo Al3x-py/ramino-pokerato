@@ -285,7 +285,7 @@ export function GameTable() {
   const { localGame, onlineView, isOnlineMatch } = st;
   const view = useMemo(() => isOnlineMatch ? onlineView : localGame ? getPlayerView(localGame, 'human') : null,
     [localGame, onlineView, isOnlineMatch]);
-  const scoreDialogRef = useRef<HTMLDialogElement>(null);
+  const [scoreOpen, setScoreOpen] = useState(false);
   const showcaseRef = useRef<HTMLDivElement>(null);
   const [showcaseBox, setShowcaseBox] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [draggedCardId, setDraggedCardId] = useState<string | null>(null);
@@ -504,7 +504,9 @@ export function GameTable() {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === 'Escape') {
-        if (inspectedMeldId) {
+        if (scoreOpen) {
+          setScoreOpen(false);
+        } else if (inspectedMeldId) {
           setInspectedMeldId(null);
         } else if (panoramic) {
           setPanoramic(false);
@@ -542,7 +544,7 @@ export function GameTable() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [view, st, canBuyNow, canClaimPriority, isMyTurn, possibleOpenings, inspectedMeldId, panoramic]);
+  }, [view, st, canBuyNow, canClaimPriority, isMyTurn, possibleOpenings, inspectedMeldId, panoramic, scoreOpen]);
 
   useEffect(() => {
     st.stepBotsIfNeeded();
@@ -720,7 +722,7 @@ export function GameTable() {
                 ? `${t.singlePrefix ?? 'Singola'} ${st.locale === 'it' ? contractMeta.it : contractMeta.en} — Tabellone punteggi`
                 : `Mano ${view.handNumber}/${view.totalHands} ${st.locale === 'it' ? contractMeta.it : contractMeta.en} — Tabellone punteggi`
             }
-            onClick={() => scoreDialogRef.current?.showModal()}
+            onClick={() => setScoreOpen(true)}
           >
             {isSingleMatch
               ? `${t.singlePrefix ?? 'Singola'} · ${st.locale === 'it' ? contractMeta.it : contractMeta.en}`
@@ -1042,10 +1044,15 @@ export function GameTable() {
               const t = e.touches[0];
               if (!d || !t) return;
               if (!d.preview) {
-                if (Math.hypot(t.clientX - d.x, t.clientY - d.y) < 10) return;
+                const rawDx = t.clientX - d.x;
+                const rawDy = t.clientY - d.y;
+                if (Math.hypot(rawDx, rawDy) < 10) return;
+                const isAutoRotated = window.matchMedia('(orientation: portrait) and (pointer: coarse) and (max-width: 1024px)').matches;
+                // Map screen delta into #root's +90deg clockwise rotated coordinate frame
+                const dx = isAutoRotated ? rawDy : rawDx;
+                const dy = isAutoRotated ? -rawDx : rawDy;
                 const scroller = e.currentTarget.parentElement!;
-                const dx = t.clientX - d.x;
-                if (d.scroll !== undefined || (scroller.scrollWidth > scroller.clientWidth + 1 && Math.abs(dx) > Math.abs(t.clientY - d.y) * 1.4)) {
+                if (d.scroll !== undefined || (scroller.scrollWidth > scroller.clientWidth + 1 && Math.abs(dx) > Math.abs(dy) * 1.4)) {
                   d.scroll ??= scroller.scrollLeft;
                   scroller.scrollLeft = d.scroll - dx;
                   suppressClick.current = d.id;
@@ -1198,50 +1205,64 @@ export function GameTable() {
         </div>
       </footer>
 
-      {/* Scoreboard Dialog */}
-      <dialog ref={scoreDialogRef} className="modal-dialog" aria-labelledby="score-title">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
-          <h2 id="score-title" style={{ margin: 0, color: '#fbbf24' }}>Tabellone Punteggi</h2>
-          <button type="button" className="btn btn-ghost" onClick={() => scoreDialogRef.current?.close()}>
-            Chiudi
-          </button>
+      {/* Scoreboard Dialog (rendered inside #root so it inherits auto-landscape rotation) */}
+      {scoreOpen && (
+        <div
+          className="meld-inspect-backdrop"
+          onClick={() => setScoreOpen(false)}
+          role="presentation"
+        >
+          <div
+            className="modal-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="score-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+              <h2 id="score-title" style={{ margin: 0, color: '#fbbf24' }}>Tabellone Punteggi</h2>
+              <button type="button" className="btn btn-ghost" onClick={() => setScoreOpen(false)}>
+                Chiudi
+              </button>
+            </div>
+            <table className="score-table">
+              <thead>
+                <tr>
+                  <th scope="col">Giocatore</th>
+                  {view.handHistory.map((h) => (
+                    <th key={h.handNumber} scope="col">M{h.handNumber}</th>
+                  ))}
+                  <th scope="col">Totale</th>
+                </tr>
+              </thead>
+              <tbody>
+                {view.players.map((p) => (
+                  <tr key={p.id}>
+                    <td><strong>{p.name}</strong> {p.eliminated ? '❌' : ''}</td>
+                    {view.handHistory.map((h) => {
+                      const e = h.entries.find((x) => x.playerId === p.id);
+                      return (
+                        <td key={h.handNumber}>
+                          {e ? (
+                            <span style={{ color: e.closed ? '#4edea3' : undefined, fontWeight: e.closed ? 700 : 400 }}>
+                              {e.deltaPoints > 0 ? `+${e.deltaPoints}` : e.deltaPoints}
+                              {e.closedInHand ? '×2' : ''}
+                            </span>
+                          ) : '—'}
+                        </td>
+                      );
+                    })}
+                    <td><strong style={{ color: '#fbbf24' }}>{p.totalScore}</strong></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '0.8rem' }}>
+              Seed replay: <code>{view.seed}</code> • Chi ha meno punti vince!
+            </p>
+          </div>
         </div>
-        <table className="score-table">
-          <thead>
-            <tr>
-              <th scope="col">Giocatore</th>
-              {view.handHistory.map((h) => (
-                <th key={h.handNumber} scope="col">M{h.handNumber}</th>
-              ))}
-              <th scope="col">Totale</th>
-            </tr>
-          </thead>
-          <tbody>
-            {view.players.map((p) => (
-              <tr key={p.id}>
-                <td><strong>{p.name}</strong> {p.eliminated ? '❌' : ''}</td>
-                {view.handHistory.map((h) => {
-                  const e = h.entries.find((x) => x.playerId === p.id);
-                  return (
-                    <td key={h.handNumber}>
-                      {e ? (
-                        <span style={{ color: e.closed ? '#4edea3' : undefined, fontWeight: e.closed ? 700 : 400 }}>
-                          {e.deltaPoints > 0 ? `+${e.deltaPoints}` : e.deltaPoints}
-                          {e.closedInHand ? '×2' : ''}
-                        </span>
-                      ) : '—'}
-                    </td>
-                  );
-                })}
-                <td><strong style={{ color: '#fbbf24' }}>{p.totalScore}</strong></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '0.8rem' }}>
-          Seed replay: <code>{view.seed}</code> • Chi ha meno punti vince!
-        </p>
-      </dialog>
+      )}
 
       {/* Magnified Meld Inspection Overlay (non-blocking, closes on backdrop click or Escape) */}
       {inspectedMeld && (() => {

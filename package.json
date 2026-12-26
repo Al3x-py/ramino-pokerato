@@ -1,7 +1,7 @@
 {
   "name": "ramino-pokerato",
   "private": true,
-  "version": "1.3.1",
+  "version": "1.3.2",
   "description": "Ramino Pokerato — PWA ottimizzata per iPhone e Mac con 8 aperture di poker, regola Compro, 300 bot adattivi e multiplayer autoritativo.",
   "type": "module",
   "workspaces": [
