@@ -12,6 +12,7 @@ import {
 import {
   CONTRACT_LABELS,
   QUICK_EMOTES,
+  UI_STRINGS,
   type PlayingCard,
   type TableMeld
 } from '@ramino/shared';
@@ -84,7 +85,11 @@ function OpponentSeat({
   active,
   cardBack,
   thinking,
-  bubble
+  bubble,
+  startedAt,
+  durationMs,
+  openedLabel,
+  closedLabel
 }: {
   opp: PublicPlayerView;
   position: SeatSlot;
@@ -92,6 +97,10 @@ function OpponentSeat({
   cardBack: CardBackStyle;
   thinking?: string;
   bubble?: string;
+  startedAt?: number;
+  durationMs?: number;
+  openedLabel: string;
+  closedLabel: string;
 }) {
   const bot = opp.botProfileId ? getBotById(opp.botProfileId) : undefined;
   return (
@@ -105,8 +114,8 @@ function OpponentSeat({
               {thinking && <span className="thinking-dots" aria-hidden="true"> •••</span>}
             </span>
             <div className="seat-stats">
-              <span className={`badge ${opp.hasOpened ? 'badge-emerald' : 'badge-muted'}`} style={{ fontSize: '0.54rem', padding: '0.06rem 0.28rem' }}>
-                {opp.hasOpened ? 'APERTO' : 'CHIUSA'}
+              <span className={`badge ${opp.hasOpened ? 'badge-emerald' : 'badge-muted'}`} style={{ fontSize: '0.52rem', padding: '0.06rem 0.26rem' }}>
+                {opp.hasOpened ? openedLabel : closedLabel}
               </span>
               <span><ShoppingCart size={9} style={{ verticalAlign: 'middle' }} />{opp.buysUsed}/{opp.maxBuys}</span>
               <strong style={{ color: '#fbbf24' }}>{opp.totalScore}pt</strong>
@@ -114,6 +123,15 @@ function OpponentSeat({
           </div>
         </div>
         {active && <span className="seat-turn-tag">STA GIOCANDO</span>}
+        {active && thinking && durationMs && durationMs > 0 && (
+          <div className="bot-think-bar" aria-hidden="true">
+            <div
+              key={`${opp.id}-${startedAt ?? 0}`}
+              className="bot-think-fill"
+              style={{ animationDuration: `${durationMs}ms` }}
+            />
+          </div>
+        )}
         {(bubble || thinking) && (
           <div className={`seat-bubble ${bubble ? 'speech' : ''}`}>
             {bubble ? `«${bubble}»` : thinking}
@@ -318,6 +336,7 @@ export function GameTable() {
 
   if (!view) return null;
 
+  const t = UI_STRINGS[st.locale];
   const contractMeta = CONTRACT_LABELS[view.contract];
   const viewerPublic = view.players.find((p) => p.id === view.viewerId)!;
   const coachCardSet = new Set(liveSuggestion?.cardIds ?? (preTurnTip?.readyToOpen ? preTurnTip.cardIds : []));
@@ -370,7 +389,7 @@ export function GameTable() {
             cardIds: [match.cardId]
           });
         } else {
-          st.setToast('Seleziona almeno 3 carte per calare o 1 carta compatibile per attaccare');
+          st.setToast('Seleziona almeno 3 carte per calare o 1 carta compatibile da legare');
         }
       }
     }
@@ -467,10 +486,16 @@ export function GameTable() {
               const order = ['REALISTIC', 'RELAXED', 'FAST'] as const;
               const next = order[(order.indexOf(st.gamePace) + 1) % order.length]!;
               st.setPref('gamePace', next);
-              st.setToast(next === 'REALISTIC' ? 'Ritmo: Reale' : next === 'RELAXED' ? 'Ritmo: Calmo' : 'Ritmo: Rapido');
+              st.setToast(
+                next === 'REALISTIC'
+                  ? 'Ritmo: Reale (15–20s per turno)'
+                  : next === 'RELAXED'
+                    ? 'Ritmo: Medio (8–10s per turno)'
+                    : 'Ritmo: Rapido (3–4s per turno)'
+              );
             }}
           >
-            {st.gamePace === 'REALISTIC' ? '🐢 Reale' : st.gamePace === 'RELAXED' ? '☕ Calmo' : '⚡ Rapido'}
+            {st.gamePace === 'REALISTIC' ? '🐢 Reale (15–20s)' : st.gamePace === 'RELAXED' ? '⚖️ Medio' : '⚡ Rapido'}
           </button>
           <button
             type="button"
@@ -520,12 +545,16 @@ export function GameTable() {
                 cardBack={st.cardBack}
                 thinking={act?.statusText}
                 bubble={act?.bubbleText}
+                startedAt={act?.startedAt}
+                durationMs={act?.durationMs}
+                openedLabel={t.opened ?? 'APERTO'}
+                closedLabel={t.closed ?? 'NON APERTO'}
               />
             );
           })}
         </section>
 
-        {/* Center Piles + Table Melds inside the Oval */}
+        {/* Center Arena: Large Opened Melds Front-and-Center + Compact Tucked Side Piles */}
         <div className="oval-center">
           {/* Live Last Move Action Feed */}
           {st.lastTableAction && (
@@ -534,73 +563,89 @@ export function GameTable() {
             </div>
           )}
 
-          {/* Stock & Discard Piles */}
-          <div className="piles-row">
-            <div className="pile-slot">
-              <button
-                type="button"
-                className={`pile-btn ${mustDrawNow ? 'pulse-gold' : ''}`}
-                aria-label={`Pesca dal tallone (${view.stockCount} carte)`}
-                disabled={!mustDrawNow}
-                onClick={() => st.dispatchGameAction({ type: 'DRAW_STOCK', playerId: view.viewerId })}
-              >
-                <CardBack style={st.cardBack} badge={view.stockCount} />
-              </button>
-              <span className="pile-label">Tallone {mustDrawNow && '⬅'} <span className="kbd-hint">P</span></span>
+          <div className="oval-board-grid">
+            {/* Prominent Front-and-Center Opened Melds */}
+            <div className="melds-showcase" aria-label="Combinazioni sul tavolo">
+              {view.tableMelds.length === 0 ? (
+                <div className="melds-empty-hint">
+                  <div className="contract-hint-pill">
+                    {t.openingRequired} {t.hand} {view.handNumber}:{' '}
+                    <strong>{st.locale === 'it' ? contractMeta.descIt : contractMeta.descEn}</strong>
+                  </div>
+                  <p className="melds-empty-sub">
+                    {st.locale === 'it'
+                      ? 'Le carte calate dai giocatori appariranno qui in grande al centro del tavolo.'
+                      : 'Opened melds will appear large and centered here on the felt.'}
+                  </p>
+                </div>
+              ) : (
+                view.tableMelds.map((m) => {
+                  const owner = view.players.find((p) => p.id === m.ownerId)?.name ?? '';
+                  const isAttachTarget =
+                    view.viewerHasOpened &&
+                    inPlayStep &&
+                    (possibleAttachments.some((a) => a.meldId === m.id && (st.selectedIds.length === 0 || st.selectedIds.includes(a.cardId))) ||
+                      possibleSwaps.some((s) => s.meldId === m.id));
+                  return (
+                    <div
+                      key={m.id}
+                      className={`meld-group ${isAttachTarget ? 'attachable' : ''}`}
+                      onClick={() => handleMeldClick(m)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') handleMeldClick(m); }}
+                      aria-label={`Combinazione di ${owner}`}
+                    >
+                      <div className="meld-header-row">
+                        <span className="meld-owner">
+                          {owner.split(' ')[0]} • {m.kind === 'PAIR' ? 'Coppia' : m.kind === 'SET' ? 'Tris/Poker' : 'Scala'}
+                        </span>
+                        {isAttachTarget && <span className="meld-attach-badge">+ Lega qui</span>}
+                      </div>
+                      <div className="meld-cards">
+                        {m.cards.map((slot) => (
+                          <CardView key={slot.card.id} card={slot.card} meld colorblind={st.colorblind} />
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
             </div>
 
-            <div className="pile-slot">
-              {view.discardTop ? (
+            {/* Compact Tucked-Aside Stock & Discard Dock */}
+            <aside className="side-piles-dock" aria-label={`${t.drawStock} e ${t.drawDiscard}`}>
+              <div className="pile-slot">
                 <button
                   type="button"
                   className={`pile-btn ${mustDrawNow ? 'pulse-gold' : ''}`}
-                  aria-label={`Pesca dal pozzo ${formatCard(view.discardTop)}`}
+                  aria-label={`Pesca dal mazzo (${view.stockCount} carte)`}
                   disabled={!mustDrawNow}
-                  onClick={() => st.dispatchGameAction({ type: 'DRAW_DISCARD', playerId: view.viewerId })}
+                  onClick={() => st.dispatchGameAction({ type: 'DRAW_STOCK', playerId: view.viewerId })}
                 >
-                  <CardView card={view.discardTop} colorblind={st.colorblind} />
+                  <CardBack style={st.cardBack} small badge={view.stockCount} />
+                  {mustDrawNow && <span className="pile-draw-tag">{st.locale === 'it' ? 'PESCA QUI' : 'DRAW'}</span>}
                 </button>
-              ) : (
-                <div className="discard-empty">Vuoto</div>
-              )}
-              <span className="pile-label">Pozzo ({view.discardCount})</span>
-            </div>
-          </div>
-
-          {/* Table Melds */}
-          <div className="melds-area" aria-label="Combinazioni sul tavolo">
-            {view.tableMelds.length === 0 ? (
-              <div className="contract-hint-pill">
-                Obiettivo Mano {view.handNumber}: <strong>{contractMeta.descIt}</strong>
+                <span className="pile-label">{t.drawStock} <span className="kbd-hint">P</span></span>
               </div>
-            ) : (
-              view.tableMelds.map((m) => {
-                const owner = view.players.find((p) => p.id === m.ownerId)?.name ?? '';
-                const isAttachTarget =
-                  view.viewerHasOpened &&
-                  inPlayStep &&
-                  (possibleAttachments.some((a) => a.meldId === m.id && (st.selectedIds.length === 0 || st.selectedIds.includes(a.cardId))) ||
-                    possibleSwaps.some((s) => s.meldId === m.id));
-                return (
-                  <div
-                    key={m.id}
-                    className={`meld-group ${isAttachTarget ? 'attachable' : ''}`}
-                    onClick={() => handleMeldClick(m)}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') handleMeldClick(m); }}
-                    aria-label={`Combinazione di ${owner}`}
+
+              <div className="pile-slot">
+                {view.discardTop ? (
+                  <button
+                    type="button"
+                    className={`pile-btn ${mustDrawNow ? 'pulse-gold' : ''}`}
+                    aria-label={`Pesca dagli scarti ${formatCard(view.discardTop)}`}
+                    disabled={!mustDrawNow}
+                    onClick={() => st.dispatchGameAction({ type: 'DRAW_DISCARD', playerId: view.viewerId })}
                   >
-                    <div className="meld-cards">
-                      {m.cards.map((slot) => (
-                        <CardView key={slot.card.id} card={slot.card} small colorblind={st.colorblind} />
-                      ))}
-                    </div>
-                    <span className="meld-owner">{owner.split(' ')[0]} • {m.kind === 'PAIR' ? 'Coppia' : m.kind === 'SET' ? 'Tris/Poker' : 'Scala'}</span>
-                  </div>
-                );
-              })
-            )}
+                    <CardView card={view.discardTop} small colorblind={st.colorblind} />
+                  </button>
+                ) : (
+                  <div className="discard-empty">Vuoto</div>
+                )}
+                <span className="pile-label">{t.drawDiscard} ({view.discardCount})</span>
+              </div>
+            </aside>
           </div>
         </div>
 
@@ -608,9 +653,11 @@ export function GameTable() {
         {showTurnSplash && (
           <div className="turn-splash-overlay" aria-live="assertive" role="alert">
             <div className="turn-splash-card">
-              <div className="turn-splash-title">È IL TUO TURNO!</div>
+              <div className="turn-splash-title">{t.yourTurn}</div>
               <div className="turn-splash-sub">
-                {mustDrawNow ? '1. Pesca dal Tallone o dal Pozzo' : '2. Cala le combinazioni • 3. Scarta'}
+                {mustDrawNow
+                  ? `1. Pesca dal ${t.drawStock} o dagli ${t.drawDiscard}`
+                  : '2. Cala le combinazioni • 3. Scarta 1 carta'}
               </div>
             </div>
           </div>
@@ -658,7 +705,7 @@ export function GameTable() {
         {/* Turn Header + 3-Step Visual Guide */}
         <div className="turn-guide-row">
           <span className={`turn-pill ${isMyTurn ? 'mine' : 'waiting'}`}>
-            {isMyTurn ? '🟢 È IL TUO TURNO' : `⏳ Turno di ${currentTurnName}…`}
+            {isMyTurn ? `🟢 ${t.yourTurn}` : `⏳ ${t.waitingTurn} ${currentTurnName}…`}
           </span>
 
           {isMyTurn && (
@@ -702,7 +749,7 @@ export function GameTable() {
                   : liveSuggestion.kind === 'DRAW_STOCK'
                     ? 'Pesca ✨'
                     : liveSuggestion.kind === 'DRAW_DISCARD'
-                      ? 'Prendi Pozzo ✨'
+                      ? `Prendi ${t.drawDiscard} ✨`
                       : liveSuggestion.kind === 'DISCARD'
                         ? 'Scarta consigliata ✨'
                         : 'Fallo per me ✨'}
@@ -714,13 +761,13 @@ export function GameTable() {
         {/* Quick Status + Sort Row */}
         <div className="action-bar">
           <span className={`badge ${viewerPublic.hasOpened ? 'badge-emerald' : 'badge-muted'}`}>
-            {viewerPublic.hasOpened ? 'APERTO ✓' : 'CHIUSA'}
+            {viewerPublic.hasOpened ? `${t.opened} ✓` : t.closed}
           </span>
           <span className="badge badge-gold">
-            {viewerPublic.totalScore} pt ({myDeadwood} in mano)
+            Totale: {viewerPublic.totalScore} pt • Mano: {myDeadwood} pt
           </span>
           <span className="badge badge-muted">
-            🛒 {viewerPublic.buysUsed}/{viewerPublic.maxBuys}
+            {t.buysLabel}: {viewerPublic.buysUsed}/{viewerPublic.maxBuys}
           </span>
           <button type="button" className="btn btn-ghost" onClick={() => st.sortHand('suit')}>
             <ArrowUpDown size={13} /> Seme <span className="kbd-hint">S</span>
@@ -797,7 +844,7 @@ export function GameTable() {
                 className="btn btn-gold"
                 onClick={() => st.dispatchGameAction({ type: 'DRAW_STOCK', playerId: view.viewerId })}
               >
-                Pesca dal Tallone <span className="kbd-hint">P</span>
+                Pesca dal {t.drawStock} <span className="kbd-hint">P</span>
               </button>
               {view.discardTop && (
                 <button
@@ -805,7 +852,7 @@ export function GameTable() {
                   className="btn btn-primary"
                   onClick={() => st.dispatchGameAction({ type: 'DRAW_DISCARD', playerId: view.viewerId })}
                 >
-                  Prendi {formatCard(view.discardTop)} dal Pozzo
+                  Prendi {formatCard(view.discardTop)} dagli {t.drawDiscard}
                 </button>
               )}
             </>
@@ -819,11 +866,11 @@ export function GameTable() {
               >
                 {!view.viewerHasOpened
                   ? possibleOpenings.length > 0
-                    ? 'Apri Ora! ✨'
-                    : 'Apri'
+                    ? `${t.openCta} ✨`
+                    : t.openCta
                   : st.selectedIds.length >= 3
-                    ? 'Cala Combinazione'
-                    : 'Attacca'}
+                    ? t.meldCta
+                    : t.attachCta}
                 <span className="kbd-hint">↵</span>
               </button>
 
@@ -923,7 +970,7 @@ export function GameTable() {
               {view.lastHandSummary.closedInHand
                 ? 'Chiusura IN MANO! I punti degli avversari sono raddoppiati (2×)!'
                 : view.lastHandSummary.stalemate
-                  ? 'Tallone esaurito: punteggi calcolati sulle carte rimaste.'
+                  ? 'Mazzo esaurito: punteggi calcolati sulle carte rimaste.'
                   : `Ha chiuso ${view.players.find((p) => p.id === view.lastHandSummary?.closerId)?.name ?? ''}.`}
             </p>
             <table className="score-table" style={{ marginBottom: '1rem' }}>

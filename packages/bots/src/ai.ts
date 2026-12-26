@@ -2,6 +2,7 @@ import type { BotProfile, PlayingCard, SerializedGameAction } from '@ramino/shar
 import {
   cardPoints,
   cardSynergyScore,
+  createDeck,
   findBestHandPartition,
   findFreeMelds,
   findPossibleAttachments,
@@ -9,8 +10,53 @@ import {
   findPossibleOpenings,
   type PlayerGameView,
   type RngState,
-  nextFloat
+  nextFloat,
+  nextInt
 } from '@ramino/engine';
+
+export interface BotThinkOptions {
+  /** Enable deeper Monte Carlo unseen-card lookahead during live interactive play. */
+  deepThink?: boolean;
+}
+
+/**
+ * Computes the exact unseen card pool visible ONLY from the bot's masked view.
+ * NEVER accesses stock order or opponents' private hands.
+ */
+function buildUnseenPool(view: PlayerGameView): PlayingCard[] {
+  const seen = new Set<string>();
+  for (const c of view.viewerHand) seen.add(c.id);
+  for (const m of view.tableMelds) for (const s of m.cards) seen.add(s.card.id);
+  for (const c of view.recentDiscards) seen.add(c.id);
+  for (const ev of view.events) if (ev.card && (ev.type === 'DISCARD' || ev.type === 'BUY' || ev.type === 'DRAW_DISCARD')) seen.add(ev.card.id);
+  return createDeck().filter((c) => !seen.has(c.id));
+}
+
+/**
+ * Fast 24-rollout imperfect-information Monte Carlo estimate of how often
+ * keeping `remainingHand` completes the hand's opening contract within 2 random draws.
+ */
+function monteCarloOpeningOdds(
+  remainingHand: PlayingCard[],
+  unseenPool: PlayingCard[],
+  view: PlayerGameView,
+  rng: RngState,
+  rollouts = 24
+): { rate: number; rng: RngState } {
+  if (unseenPool.length < 2) return { rate: 0, rng };
+  let hits = 0;
+  let state = rng;
+  const n = unseenPool.length;
+  for (let i = 0; i < rollouts; i++) {
+    const r1 = nextInt(state, n); state = r1.state;
+    const r2 = nextInt(state, n - 1); state = r2.state;
+    const idx1 = r1.value;
+    const idx2 = r2.value >= idx1 ? r2.value + 1 : r2.value;
+    const trial = [...remainingHand, unseenPool[idx1]!, unseenPool[idx2]!];
+    if (findPossibleOpenings(trial, view.contract, view.rules, 1).length > 0) hits++;
+  }
+  return { rate: hits / rollouts, rng: state };
+}
 
 export interface BotContext {
   profile: BotProfile;
@@ -104,9 +150,11 @@ function contractFitScore(card: PlayingCard, view: PlayerGameView): number {
  */
 export function chooseBotAction(
   view: PlayerGameView,
-  ctx: BotContext
+  ctx: BotContext,
+  options?: BotThinkOptions
 ): { action: SerializedGameAction; rng: RngState } {
   let rng = ctx.rng;
+  const deepThink = Boolean(options?.deepThink);
   const skill = effectiveSkill(ctx);
   const { viewerId, viewerHand: hand, rules, contract, phase, buyWindow, tableMelds } = view;
 
@@ -320,12 +368,21 @@ export function chooseBotAction(
       return { action: { type: 'CLOSE_WITHOUT_DISCARD', playerId: viewerId }, rng };
     }
 
-    // Choose best card to discard
+    // Choose best card to discard (with Monte Carlo lookahead when deepThink is enabled)
+    const unseenPool = deepThink && !view.viewerHasOpened ? buildUnseenPool(view) : [];
     const scored = hand.map((card) => {
       const syn = cardSynergyScore(card, hand, rules);
       const fit = view.viewerHasOpened ? 0 : contractFitScore(card, view) * 0.7;
       const danger = cardDangerToOpponents(card, view, ctx) * ctx.profile.discardStrategy;
       const pts = cardPoints(card, rules, false);
+      let mcBonus = 0;
+      if (deepThink && !view.viewerHasOpened && !card.isJoker && unseenPool.length >= 2) {
+        const without = hand.filter((c) => c.id !== card.id);
+        const mc = monteCarloOpeningOdds(without, unseenPool, view, rng, 18);
+        rng = mc.rng;
+        // Higher odds when discarding this card means we should DISCARD it (lower keepValue)
+        mcBonus = -mc.rate * 26 * (0.4 + skill * 0.6);
+      }
       const bluffJitter = ctx.profile.archetype === 'BLUFFATORE' ? 4 : 0;
       const r = nextFloat(rng); rng = r.state;
       // Low-skill noise
@@ -335,7 +392,8 @@ export function chooseBotAction(
         (card.isJoker ? 999 : 0) +
         syn +
         fit +
-        danger * 0.65 -
+        danger * 0.65 +
+        mcBonus -
         pts * (0.45 + (1 - ctx.profile.riskTolerance) * 0.5) +
         noise;
       return { card, keepValue };

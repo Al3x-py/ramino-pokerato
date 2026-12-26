@@ -276,7 +276,7 @@ export function createRaminoServer(): RaminoServerInstance {
           }
           scheduleNext(room);
           broadcastGameView(room);
-        }, 1350);
+        }, 3200);
       } else if (turnSeat?.isBot && !bw.turnPlayerPassedPriority) {
         // Wait briefly if a human buyer hasn't answered yet
         const humanPending = bw.eligibleBuyers.some((id) => {
@@ -286,13 +286,13 @@ export function createRaminoServer(): RaminoServerInstance {
         if (!humanPending) {
           room.botTimer = setTimeout(() => {
             if (!room.game || room.game.phase !== 'BUY_WINDOW' || !turnSeat.botCtx) return;
-            const dec = chooseBotAction(getPlayerView(room.game, turnSeat.id), turnSeat.botCtx);
+            const dec = chooseBotAction(getPlayerView(room.game, turnSeat.id), turnSeat.botCtx, { deepThink: true });
             turnSeat.botCtx.rng = dec.rng;
             const res = applyAction(room.game, dec.action);
             if (res.ok) room.game = res.state;
             scheduleNext(room);
             broadcastGameView(room);
-          }, 1250);
+          }, 3000);
         }
       }
 
@@ -316,8 +316,8 @@ export function createRaminoServer(): RaminoServerInstance {
     if (seat.isBot || !seat.connected) {
       room.turnDeadline = null;
       const delay = seat.botProfile
-        ? Math.round((game.phase === 'DRAW' ? 1450 : 1950) + (1 - seat.botProfile.speed) * 950)
-        : 1600;
+        ? Math.round((game.phase === 'DRAW' ? 5800 : 8800) + (1 - seat.botProfile.speed) * 2800)
+        : 6500;
       room.botTimer = setTimeout(() => {
         if (!room.game || room.game.phase === 'HAND_END' || room.game.phase === 'MATCH_END') return;
         const activeId = room.game.players[room.game.currentTurnIndex]!.id;
@@ -327,7 +327,7 @@ export function createRaminoServer(): RaminoServerInstance {
           rng: createRngState(`fallback-${Date.now()}`),
           tilt: 0
         };
-        const dec = chooseBotAction(getPlayerView(room.game, seat.id), ctx);
+        const dec = chooseBotAction(getPlayerView(room.game, seat.id), ctx, { deepThink: true });
         ctx.rng = dec.rng;
         const res = applyAction(room.game, dec.action);
         if (res.ok) {

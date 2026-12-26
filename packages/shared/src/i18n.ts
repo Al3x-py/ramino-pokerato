@@ -4,26 +4,26 @@ export const CONTRACT_LABELS: Record<OpeningContract, { it: string; en: string; 
   PAIR: {
     it: 'Coppia',
     en: 'Pair',
-    descIt: '2 carte uguali (figure J-Q-K o Assi)',
-    descEn: '2 matching cards (J-Q-K or Aces)'
+    descIt: '2 carte uguali di figure (J, Q, K) o Assi',
+    descEn: '2 matching face cards (J, Q, K) or Aces'
   },
   TWO_PAIR: {
     it: 'Doppia Coppia',
     en: 'Two Pair',
-    descIt: '2 coppie distinte (almeno una di figure/Assi)',
-    descEn: '2 distinct pairs (at least one honors/Ace)'
+    descIt: '2 coppie diverse (almeno una di figure o Assi)',
+    descEn: '2 distinct pairs (at least one face/Ace)'
   },
   THREE_OF_A_KIND: {
     it: 'Tris',
     en: 'Three of a Kind',
-    descIt: '3 carte dello stesso valore, semi diversi',
+    descIt: '3 carte dello stesso valore e semi diversi',
     descEn: '3 cards of same rank, distinct suits'
   },
   FULL_HOUSE: {
-    it: 'Full House',
+    it: 'Full',
     en: 'Full House',
-    descIt: '1 Tris + 1 Coppia (valori distinti)',
-    descEn: '1 Set + 1 Pair (distinct ranks)'
+    descIt: '1 Tris + 1 Coppia di valori diversi',
+    descEn: '1 Set + 1 Pair of distinct ranks'
   },
   STRAIGHT_5: {
     it: 'Scala (5 carte)',
@@ -40,13 +40,13 @@ export const CONTRACT_LABELS: Record<OpeningContract, { it: string; en: string; 
   STRAIGHT_FLUSH_5: {
     it: 'Scala Colore',
     en: 'Straight Flush',
-    descIt: '5 carte consecutive dello stesso seme (no Jolly)',
+    descIt: '5 carte consecutive dello stesso seme (senza Jolly)',
     descEn: '5 consecutive suited cards (no Joker)'
   },
   HAND_CLOSE: {
     it: 'Chiusura in mano',
     en: 'Hand Close',
-    descIt: 'Non si apre prima: chiudi calando tutto in un turno',
+    descIt: 'Non si apre prima: si cala tutto in un solo turno',
     descEn: 'No prior opening: meld everything in one turn'
   }
 };
@@ -79,23 +79,28 @@ export const UI_STRINGS: Record<Locale, Record<string, string>> = {
     quickMatch: 'Partita Veloce (4 Mani)',
     sortRank: 'Valore',
     sortSuit: 'Seme',
-    drawStock: 'Tallone',
-    drawDiscard: 'Pozzo',
+    drawStock: 'Mazzo',
+    drawDiscard: 'Scarti',
     buyCta: 'COMPRO!',
-    pass: 'Passo',
-    openCta: 'Apri / Cala',
-    attachCta: 'Attacca',
+    pass: 'Lascia',
+    openCta: 'Apri il gioco',
+    attachCta: 'Lega carta',
+    meldCta: 'Cala tris o scala',
     discardCta: 'Scarta',
     undoTurn: 'Annulla',
     tutor: 'Tutor',
     scoreboard: 'Punteggi',
     opened: 'APERTO',
-    closed: 'CHIUSA',
+    closed: 'NON APERTO',
     challenge: 'Sfida',
     nextHand: 'Prossima Mano',
     backLobby: 'Torna alla Lobby',
     hand: 'Mano',
-    openingRequired: 'Apertura'
+    openingRequired: 'Obiettivo',
+    yourTurn: 'È IL TUO TURNO!',
+    waitingTurn: 'Turno di',
+    cardsDealt: 'Carte distribuite: guarda bene la tua mano!',
+    buysLabel: 'Acquisti'
   },
   en: {
     appName: 'Ramino Pokerato',
@@ -111,23 +116,28 @@ export const UI_STRINGS: Record<Locale, Record<string, string>> = {
     quickMatch: 'Quick Match (4 Hands)',
     sortRank: 'Rank',
     sortSuit: 'Suit',
-    drawStock: 'Stock',
+    drawStock: 'Deck',
     drawDiscard: 'Discard',
     buyCta: 'BUY!',
     pass: 'Pass',
-    openCta: 'Open / Meld',
-    attachCta: 'Lay Off',
+    openCta: 'Open hand',
+    attachCta: 'Lay off',
+    meldCta: 'Lay meld',
     discardCta: 'Discard',
     undoTurn: 'Undo',
     tutor: 'Tutor',
     scoreboard: 'Scores',
     opened: 'OPEN',
-    closed: 'CLOSED',
+    closed: 'NOT OPEN',
     challenge: 'Challenge',
     nextHand: 'Next Hand',
     backLobby: 'Back to Lobby',
     hand: 'Hand',
-    openingRequired: 'Opening'
+    openingRequired: 'Goal',
+    yourTurn: 'YOUR TURN!',
+    waitingTurn: 'Turn:',
+    cardsDealt: 'Cards dealt: check your hand!',
+    buysLabel: 'Buys'
   }
 };
 

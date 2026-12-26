@@ -41,7 +41,7 @@ export function HomeLobbyView() {
         <section className="glass-panel hero-card">
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
             <span className="badge badge-gold">8 Aperture di Poker</span>
-            <span className="badge badge-emerald">Regola COMPRO! 3s</span>
+            <span className="badge badge-emerald">Regola COMPRO! 7,5s</span>
             <span className="badge badge-muted">Zero Pubblicità • Offline & Online</span>
           </div>
           <h1 className="hero-title">Il vero Ramino Pokerato per iPhone e Mac.</h1>
@@ -542,9 +542,9 @@ export function RulesEditorView() {
         <div className="toggle-row">
           <label htmlFor="p-pace">Ritmo dei bot (tempi realistici)</label>
           <select id="p-pace" value={st.gamePace} onChange={(e) => st.setPref('gamePace', e.target.value as 'REALISTIC' | 'RELAXED' | 'FAST')}>
-            <option value="REALISTIC">Reale (come giocatori veri)</option>
-            <option value="RELAXED">Calmo (extra tempo)</option>
-            <option value="FAST">Rapido</option>
+            <option value="REALISTIC">Reale (15–20s per turno)</option>
+            <option value="RELAXED">Medio (8–10s)</option>
+            <option value="FAST">Rapido (3–4s)</option>
           </select>
         </div>
         <div className="toggle-row">
@@ -678,7 +678,7 @@ const TUTORIAL_STEPS = [
   },
   {
     title: '2. La Regola "COMPRO!" fuori turno',
-    body: 'Quando un avversario scarta, appare la barra dorata COMPRO! per 3 secondi. Se premi, prendi la carta scartata più 1 carta di penalità dal tallone (max 3 acquisti per mano, priorità al giocatore di turno).'
+    body: 'Quando un avversario scarta, appare la barra dorata COMPRO! per 7,5 secondi. Se premi, prendi la carta scartata più 1 carta di penalità dal mazzo (max 3 acquisti per mano, priorità al giocatore di turno).'
   },
   {
     title: '3. Jolly & Sostituzione',

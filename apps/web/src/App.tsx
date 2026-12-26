@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { BarChart3, Gamepad2, Sliders, Trophy, Users } from 'lucide-react';
-import { getLeagueForElo } from '@ramino/shared';
+import { getLeagueForElo, UI_STRINGS } from '@ramino/shared';
 import { useGameStore, type ScreenMode } from './store';
 import { GameTable } from './components/GameTable';
 import {
@@ -13,18 +13,19 @@ import {
   TutorialView
 } from './components/LobbyViews';
 
-const NAV_ITEMS: Array<{ id: ScreenMode; label: string; icon: React.ReactNode }> = [
-  { id: 'LOBBY', label: 'Gioca', icon: <Gamepad2 size={15} /> },
-  { id: 'ONLINE', label: 'Online', icon: <Users size={15} /> },
-  { id: 'TOURNAMENT', label: 'Torneo', icon: <Trophy size={15} /> },
-  { id: 'BOTS', label: '300 Bot', icon: <Users size={15} /> },
-  { id: 'RULES', label: 'Regole', icon: <Sliders size={15} /> },
-  { id: 'STATS', label: 'Stats', icon: <BarChart3 size={15} /> }
+const NAV_ITEMS: Array<{ id: ScreenMode; key: string; fallback: string; icon: React.ReactNode }> = [
+  { id: 'LOBBY', key: 'play', fallback: 'Gioca', icon: <Gamepad2 size={15} /> },
+  { id: 'ONLINE', key: 'online', fallback: 'Online', icon: <Users size={15} /> },
+  { id: 'TOURNAMENT', key: 'tournament', fallback: 'Torneo', icon: <Trophy size={15} /> },
+  { id: 'BOTS', key: 'botsShort', fallback: '300 Bot', icon: <Users size={15} /> },
+  { id: 'RULES', key: 'rulesShort', fallback: 'Regole', icon: <Sliders size={15} /> },
+  { id: 'STATS', key: 'statsShort', fallback: 'Stats', icon: <BarChart3 size={15} /> }
 ];
 
 export function App() {
   const st = useGameStore();
   const league = getLeagueForElo(st.offlineElo);
+  const t = UI_STRINGS[st.locale];
 
   // Sync theme attribute on mount
   useEffect(() => {
@@ -74,13 +75,24 @@ export function App() {
               onClick={() => st.setScreen(item.id)}
             >
               {item.icon}
-              <span>{item.label}</span>
+              <span>{item.key === 'botsShort' ? (st.locale === 'it' ? '300 Bot' : '300 Bots') : item.key === 'rulesShort' ? (st.locale === 'it' ? 'Regole' : 'Rules') : item.key === 'statsShort' ? 'Stats' : t[item.key] ?? item.fallback}</span>
             </button>
           ))}
         </nav>
 
-        <div className="badge badge-gold" style={{ padding: '0.32rem 0.7rem', color: league.color, borderColor: league.color }}>
-          {st.offlineElo} • {league.labelIt}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            style={{ padding: '0.26rem 0.6rem', fontSize: '0.72rem', minBlockSize: 30 }}
+            aria-label="Cambia lingua / Change language"
+            onClick={() => st.setPref('locale', st.locale === 'it' ? 'en' : 'it')}
+          >
+            {st.locale === 'it' ? '🇮🇹 IT' : '🇬🇧 EN'}
+          </button>
+          <div className="badge badge-gold" style={{ padding: '0.32rem 0.7rem', color: league.color, borderColor: league.color }}>
+            {st.offlineElo} • {st.locale === 'it' ? league.labelIt : league.labelEn}
+          </div>
         </div>
       </header>
 

@@ -22,6 +22,7 @@ export function CardView({
   tutorHighlight = false,
   coachBadge = false,
   small = false,
+  meld = false,
   colorblind = true,
   onClick,
   draggable = false,
@@ -34,6 +35,7 @@ export function CardView({
   tutorHighlight?: boolean;
   coachBadge?: boolean;
   small?: boolean;
+  meld?: boolean;
   colorblind?: boolean;
   onClick?: () => void;
   draggable?: boolean;
@@ -51,7 +53,7 @@ export function CardView({
   return (
     <button
       type="button"
-      className={`playing-card ${small ? 'small' : ''} ${card.isJoker ? 'joker' : ''} ${selected ? 'selected' : ''} ${tutorHighlight ? 'tutor-highlight' : ''}`}
+      className={`playing-card ${small ? 'small' : ''} ${meld ? 'meld-card' : ''} ${card.isJoker ? 'joker' : ''} ${selected ? 'selected' : ''} ${tutorHighlight ? 'tutor-highlight' : ''}`}
       style={{ color }}
       aria-label={label}
       aria-pressed={selected}

@@ -114,18 +114,18 @@ export function suggestBestMove(view: PlayerGameView): TutorSuggestion {
         return {
           kind: 'DRAW_DISCARD',
           cardIds: [candidate.id],
-          titleIt: `Prendi ${formatCard(candidate)} dal pozzo (Priorità)`,
+          titleIt: `Prendi ${formatCard(candidate)} dagli scarti (Priorità)`,
           reasonIt: candidate.isJoker
-            ? 'È un Jolly: prenderlo dal pozzo ti dà un vantaggio enorme e impedisce agli altri di comprarlo.'
+            ? 'È un Jolly: prenderlo dagli scarti ti dà un vantaggio enorme e impedisce agli altri di comprarlo.'
             : opensWithIt
-              ? 'Questa carta ti permette di completare subito l’apertura richiesta!'
-              : 'Migliora le tue combinazioni e blocca gli acquisti avversari.',
+              ? 'Questa carta ti permette di aprire subito!'
+              : 'Migliora il tuo gioco e blocca gli acquisti avversari.',
           confidence: 0.9
         };
       }
       return {
         kind: 'DRAW_STOCK',
-        titleIt: 'Pesca dal tallone',
+        titleIt: 'Pesca dal mazzo',
         reasonIt: `La carta ${formatCard(candidate)} non migliora subito le tue combinazioni.`,
         confidence: 0.72
       };
@@ -171,20 +171,20 @@ export function suggestBestMove(view: PlayerGameView): TutorSuggestion {
         return {
           kind: 'DRAW_DISCARD',
           cardIds: [discardTop.id],
-          titleIt: `Pesca ${formatCard(discardTop)} dal pozzo`,
+          titleIt: `Pesca ${formatCard(discardTop)} dagli scarti`,
           reasonIt: discardTop.isJoker
-            ? 'Prendi sempre il Jolly dal pozzo.'
+            ? 'Prendi sempre il Jolly dagli scarti.'
             : opensNow
-              ? 'Completa subito l’apertura obbligatoria della mano!'
-              : 'Puoi attaccarla subito al tavolo.',
+              ? 'Completa subito l’apertura richiesta per questa mano!'
+              : 'Puoi legarla subito a un gioco sul tavolo.',
           confidence: 0.92
         };
       }
     }
     return {
       kind: 'DRAW_STOCK',
-      titleIt: 'Pesca dal tallone',
-      reasonIt: 'La carta nel pozzo non completa combinazioni immediate: meglio pescare coperto.',
+      titleIt: 'Pesca dal mazzo',
+      reasonIt: 'La carta scartata non ti aiuta subito: meglio pescare una carta coperta.',
       confidence: 0.74
     };
   }
@@ -238,8 +238,8 @@ export function suggestBestMove(view: PlayerGameView): TutorSuggestion {
           kind: 'ATTACH',
           meldId: a.meldId,
           cardIds: [a.cardId],
-          titleIt: `Attacca ${formatCard(a.card)}`,
-          reasonIt: 'Scarichi punti in sicurezza sul tavolo.',
+          titleIt: `Lega ${formatCard(a.card)} sul tavolo`,
+          reasonIt: 'Scarichi punti in sicurezza su un gioco già aperto.',
           confidence: 0.82
         };
       }
@@ -422,7 +422,7 @@ export function buildPreTurnCoachTip(view: PlayerGameView): {
       const honors = hand.filter((c) => !c.isJoker && c.rank !== null && c.rank >= 11);
       if (honors.length > 0) {
         return {
-          statusIt: `Per la Coppia ti basta un altro ${formatCard(honors[0]!)[0]} o un Jolly: tieni d’occhio il pozzo!`,
+          statusIt: `Per aprire con una Coppia ti basta un altro ${formatCard(honors[0]!)[0]} o un Jolly: tieni d’occhio gli scarti!`,
           cardIds: [honors[0]!.id],
           readyToOpen: false
         };
