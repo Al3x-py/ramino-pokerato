@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { PlayingCard } from '@ramino/shared';
 import {
   applyAction,
+  buildPreTurnCoachTip,
   cardPoints,
   countTotalCards,
   createDeck,
@@ -766,5 +767,29 @@ describe('Game State Machine, BUY_WINDOW, Joker Swap, Scoring & Anti-Cheat', () 
     );
     expect(danger?.reason).toBe('DANGER_HIGH_POINTS');
     expect(danger?.urgency).toBe('critical');
+
+    // Pre-turn coach tip ready vs searching vs opened
+    const readyTip = buildPreTurnCoachTip({
+      ...baseView,
+      viewerHasOpened: false,
+      viewerHand: [c('q1', 12, 'S'), c('q2', 12, 'D'), c('3c', 3, 'C')]
+    });
+    expect(readyTip.readyToOpen).toBe(true);
+    expect(readyTip.cardIds).toHaveLength(2);
+
+    const searchTip = buildPreTurnCoachTip({
+      ...baseView,
+      viewerHasOpened: false,
+      viewerHand: [c('k1', 13, 'H'), c('4c', 4, 'C')]
+    });
+    expect(searchTip.readyToOpen).toBe(false);
+    expect(searchTip.statusIt.length).toBeGreaterThan(10);
+
+    const openedTip = buildPreTurnCoachTip({
+      ...baseView,
+      viewerHasOpened: true,
+      viewerHand: [c('5c', 5, 'C'), c('6c', 6, 'C'), c('7c', 7, 'C'), c('2d', 2, 'D')]
+    });
+    expect(openedTip.statusIt).toContain('combinazione');
   });
 });

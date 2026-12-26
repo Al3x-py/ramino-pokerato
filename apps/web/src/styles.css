@@ -456,19 +456,534 @@ html[data-theme='light'] .badge-emerald {
   border-radius: 999px;
 }
 
-/* ==================== GAME TABLE LAYOUT ==================== */
+/* ==================== CIRCULAR OVAL GAME TABLE ==================== */
 .table-shell {
   block-size: 100dvh;
   max-block-size: 100dvh;
+  width: 100%;
   max-inline-size: 100vw;
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   overflow: hidden;
-  padding-top: max(0.35rem, env(safe-area-inset-top, 0px));
-  padding-bottom: max(0.45rem, env(safe-area-inset-bottom, 0px));
-  padding-left: max(0.45rem, env(safe-area-inset-left, 0px));
-  padding-right: max(0.45rem, env(safe-area-inset-right, 0px));
-  gap: 0.35rem;
+  padding-top: max(0.3rem, env(safe-area-inset-top, 0px));
+  padding-bottom: max(0.4rem, env(safe-area-inset-bottom, 0px));
+  padding-left: max(0.35rem, env(safe-area-inset-left, 0px));
+  padding-right: max(0.35rem, env(safe-area-inset-right, 0px));
+  gap: 0.25rem;
+}
+
+.table-topbar, .casino-stage, .hand-dock {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  width: 100%;
+}
+
+.hand-dock {
+  overflow: hidden;
+}
+
+@media (max-width: 767px) {
+  .table-topbar {
+    gap: 0.25rem;
+    padding: 0.25rem 0.4rem;
+  }
+  .table-topbar .btn-icon {
+    min-inline-size: 30px;
+    min-block-size: 30px;
+    padding: 0.2rem;
+  }
+  .contract-title {
+    font-size: 0.72rem;
+  }
+  .oval-seats-layer {
+    gap: 0.18rem;
+    padding: 0.1rem 0.1rem 0.15rem;
+  }
+  .seat-card {
+    max-width: 100%;
+    padding: 0.2rem 0.24rem;
+  }
+  .seat-card-top svg {
+    width: 22px;
+    height: 22px;
+  }
+  .opp-fan {
+    width: 76px;
+    height: 30px;
+  }
+  .opp-fan-card {
+    width: 18px;
+    height: 26px;
+  }
+  .opp-fan-count {
+    right: 4px;
+    min-width: 16px;
+    height: 16px;
+    font-size: 0.56rem;
+  }
+  .coach-bar {
+    font-size: 0.68rem;
+    padding: 0.24rem 0.45rem;
+  }
+  .hand-dock .action-bar .btn {
+    padding: 0.28rem 0.44rem;
+    font-size: 0.7rem;
+    min-block-size: 34px;
+  }
+  .hand-scroll {
+    padding: 16px 8px 4px;
+    min-height: 104px;
+    justify-content: flex-start;
+  }
+}
+
+.casino-stage {
+  position: relative;
+  min-block-size: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.casino-oval-felt {
+  position: absolute;
+  inset: 28px 12px 10px;
+  border-radius: 50% / 44%;
+  border: 3px solid rgba(251, 191, 36, 0.32);
+  box-shadow:
+    inset 0 0 60px rgba(0, 0, 0, 0.45),
+    inset 0 0 0 6px rgba(10, 40, 28, 0.6),
+    0 0 36px rgba(0, 0, 0, 0.45);
+  background: radial-gradient(ellipse at 50% 45%, rgba(20, 88, 63, 0.55) 0%, rgba(7, 36, 25, 0.72) 72%, rgba(4, 18, 13, 0.85) 100%);
+  pointer-events: none;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 10px;
+}
+
+.clockwise-hint {
+  font-size: 0.64rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(251, 191, 36, 0.42);
+  font-weight: 700;
+}
+
+/* Mobile-first curved top horseshoe seats */
+.oval-seats-layer {
+  position: relative;
+  z-index: 6;
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.25rem;
+  padding: 0.15rem 0.2rem 0.2rem;
+  pointer-events: none;
+}
+
+.oval-seat {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.22rem;
+  pointer-events: auto;
+}
+
+.seat-card {
+  width: 100%;
+  max-width: 132px;
+  background: rgba(4, 19, 14, 0.88);
+  border: 1.5px solid rgba(251, 191, 36, 0.28);
+  border-radius: 12px;
+  padding: 0.25rem 0.32rem;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.oval-seat.active-turn .seat-card {
+  border-color: #fbbf24;
+  box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.36), 0 0 22px rgba(251, 191, 36, 0.4);
+  transform: translateY(-2px);
+}
+
+.seat-card-top {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.seat-card-info {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.seat-turn-tag {
+  font-size: 0.56rem;
+  font-weight: 800;
+  text-align: center;
+  background: #fbbf24;
+  color: #2c1600;
+  border-radius: 999px;
+  padding: 0.08rem 0.35rem;
+  letter-spacing: 0.03em;
+}
+
+.seat-bubble {
+  font-size: 0.6rem;
+  color: #fde68a;
+  font-style: italic;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.seat-bubble.speech {
+  background: rgba(255, 251, 235, 0.96);
+  color: #1c1917;
+  font-style: normal;
+  font-weight: 700;
+  border-radius: 8px;
+  padding: 0.14rem 0.35rem;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+/* Face-Down Fanned Opponent Cards ("girate di spalle") */
+.opp-fan {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  width: 96px;
+  transition: transform 0.2s ease;
+}
+
+.opp-fan.active {
+  transform: scale(1.08);
+}
+
+.opp-fan-cards {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.opp-fan-card {
+  position: absolute;
+  width: 22px;
+  height: 32px;
+  border-radius: 4px;
+  border: 1px solid #fbbf24;
+  object-fit: cover;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+  transform-origin: center 120%;
+}
+
+.opp-fan-count {
+  position: absolute;
+  bottom: -2px;
+  right: 12px;
+  z-index: 15;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #062118;
+  border: 1.5px solid #fbbf24;
+  color: #fde68a;
+  font-size: 0.62rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Center Arena inside the Oval */
+.oval-center {
+  position: relative;
+  z-index: 5;
+  flex: 1;
+  width: 100%;
+  min-block-size: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  overflow-y: auto;
+  padding: 0.25rem 0.5rem 0.45rem;
+}
+
+.discard-empty {
+  width: 58px;
+  height: 84px;
+  border-radius: 8px;
+  border: 2px dashed rgba(251, 191, 36, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.7rem;
+  color: #a7f3d0;
+}
+
+.contract-hint-pill {
+  font-size: 0.74rem;
+  color: #d1fae5;
+  background: rgba(4, 22, 16, 0.65);
+  border: 1px solid rgba(251, 191, 36, 0.26);
+  border-radius: 999px;
+  padding: 0.28rem 0.75rem;
+  text-align: center;
+}
+
+/* Desktop Circular/Oval Placement (West 9 o'clock, North 12 o'clock, East 3 o'clock) */
+@media (min-width: 768px) {
+  .casino-oval-felt {
+    inset: 22px 68px 18px;
+    border-width: 4px;
+  }
+  .oval-seats-layer {
+    position: absolute;
+    inset: 0;
+    display: block;
+    padding: 0;
+  }
+  .oval-seat {
+    position: absolute;
+  }
+  .seat-card {
+    max-width: 190px;
+    padding: 0.42rem 0.6rem;
+  }
+  .seat-north {
+    top: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    flex-direction: column;
+  }
+  .seat-west {
+    top: 48%;
+    left: 14px;
+    transform: translateY(-50%);
+    flex-direction: row;
+  }
+  .seat-east {
+    top: 48%;
+    right: 14px;
+    transform: translateY(-50%);
+    flex-direction: row-reverse;
+  }
+  .opp-fan {
+    height: 54px;
+    width: 120px;
+  }
+  .opp-fan-card {
+    width: 34px;
+    height: 49px;
+  }
+  .opp-fan-west {
+    transform: rotate(90deg);
+    margin-left: -24px;
+  }
+  .opp-fan-east {
+    transform: rotate(-90deg);
+    margin-right: -24px;
+  }
+  .oval-center {
+    padding: 132px 230px 24px;
+  }
+  .discard-empty {
+    width: 72px;
+    height: 104px;
+  }
+}
+
+/* Unmistakable Center-Screen "È IL TUO TURNO!" Splash */
+.turn-splash-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  animation: splashFade 1.85s ease forwards;
+}
+
+.turn-splash-card {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.96), rgba(6, 78, 59, 0.96));
+  border: 2.5px solid #fbbf24;
+  border-radius: 22px;
+  padding: 1.05rem 1.85rem;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65), 0 0 42px rgba(251, 191, 36, 0.55);
+  text-align: center;
+}
+
+.turn-splash-title {
+  font-size: clamp(1.35rem, 1rem + 1.8vw, 2.2rem);
+  font-weight: 900;
+  color: #fef08a;
+  letter-spacing: 0.04em;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+}
+
+.turn-splash-sub {
+  margin-top: 0.2rem;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #ecfdf5;
+}
+
+@keyframes splashFade {
+  0% { opacity: 0; transform: scale(0.86); }
+  14% { opacity: 1; transform: scale(1.03); }
+  22% { opacity: 1; transform: scale(1); }
+  80% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.04); }
+}
+
+/* Player Hand Dock Turn Glow + 3-Step Guide + Coach Bar */
+.hand-dock.my-turn-active {
+  border-top: 2.5px solid #fbbf24;
+  box-shadow: 0 -8px 34px rgba(251, 191, 36, 0.25);
+  background: rgba(5, 24, 17, 0.9);
+}
+
+.hand-dock.not-my-turn {
+  opacity: 0.92;
+}
+
+.turn-guide-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.turn-pill {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 0.16rem 0.6rem;
+  border-radius: 999px;
+  letter-spacing: 0.02em;
+}
+
+.turn-pill.mine {
+  background: #fbbf24;
+  color: #2c1600;
+  box-shadow: 0 0 14px rgba(251, 191, 36, 0.55);
+}
+
+.turn-pill.waiting {
+  background: rgba(255, 255, 255, 0.1);
+  color: #cbd5e1;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.step-tracker {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.step-chip {
+  font-size: 0.64rem;
+  font-weight: 700;
+  padding: 0.12rem 0.42rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #94a3b8;
+  border: 1px solid transparent;
+}
+
+.step-chip.now {
+  background: rgba(16, 185, 129, 0.28);
+  color: #6ee7b7;
+  border-color: #4edea3;
+}
+
+.step-chip.done {
+  color: #a7f3d0;
+  text-decoration: line-through;
+  opacity: 0.65;
+}
+
+.step-chip.opt {
+  color: #cbd5e1;
+}
+
+.coach-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  padding: 0.3rem 0.6rem;
+  border-radius: 10px;
+  background: rgba(10, 32, 46, 0.88);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #e0f2fe;
+  font-size: 0.72rem;
+  max-width: min(820px, 100%);
+  margin: 0 auto;
+  width: 100%;
+}
+
+.coach-bar.coach-active {
+  border-color: #38bdf8;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.28);
+}
+
+.coach-bar.coach-critical {
+  background: rgba(69, 26, 3, 0.94);
+  border-color: #fbbf24;
+}
+
+.coach-bar-text {
+  flex: 1 1 180px;
+  min-inline-size: 0;
+  line-height: 1.25;
+}
+
+.coach-exec-btn {
+  padding: 0.24rem 0.6rem !important;
+  font-size: 0.7rem !important;
+  min-block-size: 30px !important;
+}
+
+.coach-card-badge {
+  position: absolute;
+  top: -8px;
+  right: -4px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #0284c7;
+  border: 1.5px solid #e0f2fe;
+  color: #fff;
+  font-size: 0.6rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
 }
 
 .table-topbar {

@@ -11,7 +11,7 @@ function getCtx(): AudioContext | null {
   return audioCtx;
 }
 
-export function playTone(kind: 'card' | 'open' | 'buy' | 'win' | 'error', enabled: boolean): void {
+export function playTone(kind: 'card' | 'open' | 'buy' | 'win' | 'error' | 'turn', enabled: boolean): void {
   if (!enabled) return;
   const ctx = getCtx();
   if (!ctx) return;
@@ -68,6 +68,15 @@ export function playTone(kind: 'card' | 'open' | 'buy' | 'win' | 'error', enable
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
       osc.start(now);
       osc.stop(now + 0.14);
+      break;
+    case 'turn':
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(523.25, now);
+      osc.frequency.setValueAtTime(659.25, now + 0.09);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+      osc.start(now);
+      osc.stop(now + 0.3);
       break;
   }
 }

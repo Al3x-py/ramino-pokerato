@@ -16,17 +16,114 @@ import {
   type TableMeld
 } from '@ramino/shared';
 import {
+  buildPreTurnCoachTip,
   detectPlayerDifficulty,
   findPossibleAttachments,
   findPossibleJokerSwaps,
   findPossibleOpenings,
   formatCard,
-  handPoints
+  handPoints,
+  suggestBestMove,
+  type PublicPlayerView
 } from '@ramino/engine';
 import { getBotById } from '@ramino/bots';
 import { getActiveGameView, useGameStore } from '../store';
+import { haptic, playTone } from '../audio';
 import { BotAvatar } from './BotAvatar';
-import { CardBack, CardView } from './CardView';
+import { CardBack, CardView, type CardBackStyle } from './CardView';
+
+type SeatSlot = 'north' | 'west' | 'east';
+
+/**
+ * Renders an opponent's face-down cards fanned in an arc ("girate di spalle").
+ */
+function OpponentCardFan({
+  count,
+  cardBack,
+  position,
+  active
+}: {
+  count: number;
+  cardBack: CardBackStyle;
+  position: SeatSlot;
+  active: boolean;
+}) {
+  const visible = Math.max(0, Math.min(count, 9));
+  const src = cardBack === 'royal' ? '/assets/card-back-royal.png' : '/assets/card-back-crimson.svg';
+  const spread = visible > 1 ? 34 : 0;
+  return (
+    <div className={`opp-fan opp-fan-${position} ${active ? 'active' : ''}`} aria-label={`${count} carte coperte`}>
+      <div className="opp-fan-cards">
+        {Array.from({ length: visible }).map((_, i) => {
+          const t = visible === 1 ? 0 : i / (visible - 1) - 0.5;
+          const rot = t * spread;
+          const tx = t * Math.min(visible * 5.2, 34);
+          const ty = Math.abs(t) * 8;
+          return (
+            <img
+              key={i}
+              src={src}
+              alt=""
+              className="opp-fan-card"
+              style={{
+                transform: `translateX(${tx}px) translateY(${ty}px) rotate(${rot}deg)`,
+                zIndex: i + 1
+              }}
+            />
+          );
+        })}
+      </div>
+      <span className="opp-fan-count">{count}</span>
+    </div>
+  );
+}
+
+function OpponentSeat({
+  opp,
+  position,
+  active,
+  cardBack,
+  thinking,
+  bubble
+}: {
+  opp: PublicPlayerView;
+  position: SeatSlot;
+  active: boolean;
+  cardBack: CardBackStyle;
+  thinking?: string;
+  bubble?: string;
+}) {
+  const bot = opp.botProfileId ? getBotById(opp.botProfileId) : undefined;
+  return (
+    <div className={`oval-seat seat-${position} ${active ? 'active-turn' : ''}`}>
+      <div className="seat-card">
+        <div className="seat-card-top">
+          <BotAvatar config={bot?.avatar} name={opp.name} size={32} />
+          <div className="seat-card-info">
+            <span className="seat-name">
+              {opp.name.split(' ')[0]}
+              {thinking && <span className="thinking-dots" aria-hidden="true"> •••</span>}
+            </span>
+            <div className="seat-stats">
+              <span className={`badge ${opp.hasOpened ? 'badge-emerald' : 'badge-muted'}`} style={{ fontSize: '0.54rem', padding: '0.06rem 0.28rem' }}>
+                {opp.hasOpened ? 'APERTO' : 'CHIUSA'}
+              </span>
+              <span><ShoppingCart size={9} style={{ verticalAlign: 'middle' }} />{opp.buysUsed}/{opp.maxBuys}</span>
+              <strong style={{ color: '#fbbf24' }}>{opp.totalScore}pt</strong>
+            </div>
+          </div>
+        </div>
+        {active && <span className="seat-turn-tag">STA GIOCANDO</span>}
+        {(bubble || thinking) && (
+          <div className={`seat-bubble ${bubble ? 'speech' : ''}`}>
+            {bubble ? `«${bubble}»` : thinking}
+          </div>
+        )}
+      </div>
+      <OpponentCardFan count={opp.handCount} cardBack={cardBack} position={position} active={active} />
+    </div>
+  );
+}
 
 export function GameTable() {
   const st = useGameStore();
@@ -36,12 +133,33 @@ export function GameTable() {
   const [emoteOpen, setEmoteOpen] = useState(false);
   const [hesitationSec, setHesitationSec] = useState(0);
   const [coachDismissedKey, setCoachDismissedKey] = useState<string | null>(null);
+  const [showTurnSplash, setShowTurnSplash] = useState(false);
+  const prevMyTurnRef = useRef(false);
 
   const activeTurnPlayer = view?.currentTurnPlayerId;
   const activePhase = view?.phase;
   const activeHandNum = view?.handNumber;
   const activeViewerId = view?.viewerId;
   const activeHandLen = view?.viewerHand.length;
+  const isMyTurn = Boolean(view && activeTurnPlayer === activeViewerId && activePhase !== 'HAND_END' && activePhase !== 'MATCH_END');
+
+  // Unmistakable "È IL TUO TURNO!" splash banner + chime when turn switches to human
+  useEffect(() => {
+    const canAct =
+      Boolean(isMyTurn && (activePhase === 'DRAW' || activePhase === 'PLAY' || (activePhase === 'BUY_WINDOW' && view?.buyWindow?.nextTurnPlayerId === activeViewerId)));
+    if (canAct && !prevMyTurnRef.current) {
+      setShowTurnSplash(true);
+      playTone('turn', st.soundOn);
+      haptic([20, 35, 20], st.hapticsOn);
+      const t = setTimeout(() => setShowTurnSplash(false), 1850);
+      prevMyTurnRef.current = true;
+      return () => clearTimeout(t);
+    }
+    if (!canAct) {
+      prevMyTurnRef.current = false;
+      setShowTurnSplash(false);
+    }
+  }, [isMyTurn, activePhase, activeViewerId, view?.buyWindow?.nextTurnPlayerId, st.soundOn, st.hapticsOn]);
 
   // Track hesitation time on human turn for proactive Coach assistance
   useEffect(() => {
@@ -55,20 +173,6 @@ export function GameTable() {
     }, 1000);
     return () => clearInterval(iv);
   }, [activeTurnPlayer, activePhase, activeHandNum, activeViewerId, activeHandLen]);
-
-  const proactiveCoach = useMemo(() => {
-    if (!view || !st.autoCoachEnabled || st.rankedMode) return null;
-    const alert = detectPlayerDifficulty(view, {
-      hesitationSec,
-      unopenedTurns: st.unopenedTurns,
-      invalidAttempts: st.invalidAttempts,
-      selectedCount: st.selectedIds.length
-    });
-    if (!alert) return null;
-    const key = `${view.handNumber}:${view.phase}:${alert.reason}:${view.viewerHand.length}`;
-    if (coachDismissedKey === key && alert.urgency !== 'critical') return null;
-    return { ...alert, key };
-  }, [view, st.autoCoachEnabled, st.rankedMode, st.unopenedTurns, st.invalidAttempts, st.selectedIds.length, hesitationSec, coachDismissedKey]);
 
   const orderedHand = useMemo(() => {
     if (!view) return [];
@@ -97,7 +201,64 @@ export function GameTable() {
     return findPossibleJokerSwaps(view.viewerHand, view.tableMelds);
   }, [view]);
 
-  const isMyTurn = Boolean(view && view.currentTurnPlayerId === view.viewerId);
+  const preTurnTip = useMemo(() => {
+    if (!view) return null;
+    return buildPreTurnCoachTip(view);
+  }, [view]);
+
+  const proactiveCoach = useMemo(() => {
+    if (!view || !st.autoCoachEnabled || st.rankedMode) return null;
+    const alert = detectPlayerDifficulty(view, {
+      hesitationSec,
+      unopenedTurns: st.unopenedTurns,
+      invalidAttempts: st.invalidAttempts,
+      selectedCount: st.selectedIds.length
+    });
+    if (!alert) return null;
+    const key = `${view.handNumber}:${view.phase}:${alert.reason}:${view.viewerHand.length}`;
+    if (coachDismissedKey === key && alert.urgency !== 'critical') return null;
+    return { ...alert, key };
+  }, [view, st.autoCoachEnabled, st.rankedMode, st.unopenedTurns, st.invalidAttempts, st.selectedIds.length, hesitationSec, coachDismissedKey]);
+
+  const liveSuggestion = useMemo(() => {
+    if (!view || st.rankedMode) return null;
+    if (st.tutorHint) return st.tutorHint;
+    if (proactiveCoach) return proactiveCoach.suggestion;
+    if (st.autoCoachEnabled && isMyTurn && (view.phase === 'DRAW' || view.phase === 'PLAY')) {
+      return suggestBestMove(view);
+    }
+    return null;
+  }, [view, st.rankedMode, st.tutorHint, proactiveCoach, st.autoCoachEnabled, isMyTurn]);
+
+  const buyAdvice = useMemo(() => {
+    if (!view || view.phase !== 'BUY_WINDOW' || !view.buyWindow) return null;
+    if (!view.buyWindow.eligibleBuyers.includes(view.viewerId)) return null;
+    return suggestBestMove(view);
+  }, [view]);
+
+  // Clockwise spatial seat mapping around the oval casino table
+  const seatedOpponents = useMemo(() => {
+    if (!view) return [];
+    const viewerIdx = view.players.findIndex((p) => p.id === view.viewerId);
+    const n = view.players.length;
+    const ordered: PublicPlayerView[] = [];
+    for (let step = 1; step < n; step++) {
+      ordered.push(view.players[(viewerIdx + step) % n]!);
+    }
+    if (ordered.length === 1) return [{ opp: ordered[0]!, position: 'north' as SeatSlot }];
+    if (ordered.length === 2) {
+      return [
+        { opp: ordered[0]!, position: 'west' as SeatSlot },
+        { opp: ordered[1]!, position: 'east' as SeatSlot }
+      ];
+    }
+    return [
+      { opp: ordered[0]!, position: 'west' as SeatSlot },
+      { opp: ordered[1]!, position: 'north' as SeatSlot },
+      { opp: ordered[2]!, position: 'east' as SeatSlot }
+    ];
+  }, [view]);
+
   const canBuyNow = Boolean(
     view &&
       view.phase === 'BUY_WINDOW' &&
@@ -150,7 +311,6 @@ export function GameTable() {
     return () => window.removeEventListener('keydown', onKey);
   }, [view, st, canBuyNow, canClaimPriority, isMyTurn, possibleOpenings]);
 
-  // Step bots on mount / return to table
   useEffect(() => {
     st.stepBotsIfNeeded();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -159,14 +319,15 @@ export function GameTable() {
   if (!view) return null;
 
   const contractMeta = CONTRACT_LABELS[view.contract];
-  const opponents = view.players.filter((p) => p.id !== view.viewerId);
   const viewerPublic = view.players.find((p) => p.id === view.viewerId)!;
-  const activeHint = st.tutorHint ?? proactiveCoach?.suggestion ?? null;
-  const tutorCardSet = new Set(activeHint?.cardIds ?? []);
+  const coachCardSet = new Set(liveSuggestion?.cardIds ?? (preTurnTip?.readyToOpen ? preTurnTip.cardIds : []));
   const myDeadwood = handPoints(view.viewerHand, view.rules);
+  const mustDrawNow = isMyTurn && (view.phase === 'DRAW' || canClaimPriority);
+  const inPlayStep = isMyTurn && view.phase === 'PLAY';
+  const currentTurnName = view.players.find((p) => p.id === view.currentTurnPlayerId)?.name.split(' ')[0] ?? '';
 
   const handleOpenOrMeld = () => {
-    if (view.phase !== 'PLAY' || !isMyTurn) return;
+    if (!inPlayStep) return;
     if (!view.viewerHasOpened) {
       if (possibleOpenings.length > 0 && st.selectedIds.length === 0) {
         st.dispatchGameAction({
@@ -180,20 +341,8 @@ export function GameTable() {
         st.setToast('Seleziona le carte per l’apertura');
         return;
       }
-      // Try matching selected cards directly or split into 2 groups for TWO_PAIR/FULL_HOUSE
       let groups: string[][] = [st.selectedIds];
-      if (view.contract === 'TWO_PAIR' && st.selectedIds.length === 4) {
-        const byRank = new Map<number, string[]>();
-        for (const id of st.selectedIds) {
-          const card = view.viewerHand.find((c) => c.id === id);
-          const rk = card?.rank ?? -1;
-          const arr = byRank.get(rk) ?? [];
-          arr.push(id);
-          byRank.set(rk, arr);
-        }
-        const vals = Array.from(byRank.values());
-        if (vals.length === 2) groups = vals;
-      } else if (view.contract === 'FULL_HOUSE' && st.selectedIds.length === 5) {
+      if ((view.contract === 'TWO_PAIR' && st.selectedIds.length === 4) || (view.contract === 'FULL_HOUSE' && st.selectedIds.length === 5)) {
         const byRank = new Map<number, string[]>();
         for (const id of st.selectedIds) {
           const card = view.viewerHand.find((c) => c.id === id);
@@ -212,7 +361,6 @@ export function GameTable() {
       if (st.selectedIds.length >= 3) {
         st.dispatchGameAction({ type: 'PLAY_MELD', playerId: view.viewerId, cardIds: st.selectedIds });
       } else if (st.selectedIds.length > 0) {
-        // Auto-attach to first compatible table meld
         const match = possibleAttachments.find((a) => st.selectedIds.includes(a.cardId));
         if (match) {
           st.dispatchGameAction({
@@ -229,9 +377,8 @@ export function GameTable() {
   };
 
   const handleMeldClick = (meld: TableMeld) => {
-    if (view.phase !== 'PLAY' || !isMyTurn || !view.viewerHasOpened) return;
+    if (!inPlayStep || !view.viewerHasOpened) return;
     if (st.selectedIds.length > 0) {
-      // Check joker swap first if 1 card selected
       if (st.selectedIds.length === 1) {
         const swap = possibleSwaps.find(
           (s) => s.meldId === meld.id && s.replacementCardId === st.selectedIds[0]
@@ -268,9 +415,9 @@ export function GameTable() {
   };
 
   const handleDiscard = () => {
-    if (view.phase !== 'PLAY' || !isMyTurn) return;
+    if (!inPlayStep) return;
     if (st.selectedIds.length !== 1) {
-      st.setToast('Seleziona esattamente 1 carta da scartare');
+      st.setToast('Tocca prima 1 carta nella tua mano per scartarla');
       return;
     }
     st.dispatchGameAction({
@@ -279,6 +426,9 @@ export function GameTable() {
       cardId: st.selectedIds[0]!
     });
   };
+
+  const selectedSingleCard =
+    st.selectedIds.length === 1 ? view.viewerHand.find((c) => c.id === st.selectedIds[0]) : undefined;
 
   return (
     <div className="table-shell felt-surface">
@@ -329,7 +479,7 @@ export function GameTable() {
             disabled={st.rankedMode}
             onClick={() => (st.tutorHint ? st.dismissTutorHint() : st.requestTutorHint())}
           >
-            <Lightbulb size={18} color={activeHint ? '#38bdf8' : undefined} />
+            <Lightbulb size={18} color={liveSuggestion ? '#38bdf8' : undefined} />
           </button>
           <button
             type="button"
@@ -350,219 +500,139 @@ export function GameTable() {
         </div>
       </header>
 
-      {/* Opponent Seats */}
-      <section className="opponents-bar" aria-label="Avversari al tavolo">
-        {opponents.map((opp) => {
-          const bot = opp.botProfileId ? getBotById(opp.botProfileId) : undefined;
-          const active = view.currentTurnPlayerId === opp.id && view.phase !== 'HAND_END' && view.phase !== 'MATCH_END';
-          return (
-            <div key={opp.id} className={`seat-pill ${active ? 'active-turn' : ''}`} style={{ position: 'relative' }}>
-              <BotAvatar config={bot?.avatar} name={opp.name} size={34} />
-              <div className="seat-meta">
-                <span className="seat-name">
-                  {opp.name}
-                  {st.botActivity?.playerId === opp.id && (
-                    <span className="thinking-dots" aria-hidden="true"> •••</span>
-                  )}
-                </span>
-                <div className="seat-stats">
-                  <span className={`badge ${opp.hasOpened ? 'badge-emerald' : 'badge-muted'}`} style={{ fontSize: '0.58rem', padding: '0.08rem 0.32rem' }}>
-                    {opp.hasOpened ? 'APERTO' : 'CHIUSA'}
-                  </span>
-                  <span>🃏{opp.handCount}</span>
-                  <span><ShoppingCart size={10} style={{ verticalAlign: 'middle' }} /> {opp.buysUsed}/{opp.maxBuys}</span>
-                  <strong style={{ color: '#fbbf24' }}>{opp.totalScore}pt</strong>
-                </div>
-                {st.botActivity?.playerId === opp.id && (
-                  <span className="bot-status-line">
-                    {st.botActivity.bubbleText ? `«${st.botActivity.bubbleText}»` : st.botActivity.statusText}
-                  </span>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </section>
-
-      {/* Center Table Arena */}
-      <main className="center-arena">
-        {/* Turn status chip */}
-        <div
-          className="glass-pill"
-          style={{
-            padding: '0.25rem 0.75rem',
-            fontSize: '0.76rem',
-            fontWeight: 700,
-            color: isMyTurn ? '#fcd34d' : '#d1fae5'
-          }}
-        >
-          {view.phase === 'BUY_WINDOW'
-            ? canBuyNow
-              ? 'Finestra COMPRO attiva!'
-              : canClaimPriority
-                ? 'Tocca a te: Pozzo (Priorità) o Tallone'
-                : 'Attesa decisioni di acquisto...'
-            : view.phase === 'DRAW'
-              ? isMyTurn
-                ? 'Tocca a te: Pesca una carta'
-                : `Sta pescando ${view.players.find((p) => p.id === view.currentTurnPlayerId)?.name ?? ''}`
-              : view.phase === 'PLAY'
-                ? isMyTurn
-                  ? view.pendingJokers.length > 0
-                    ? 'Rigioca il Jolly sostituito prima di scartare!'
-                    : view.drewFromDiscardThisTurn && !view.viewerHasOpened
-                      ? 'Hai pescato dal pozzo: apri ora o premi Annulla'
-                      : 'Cala combinazioni o seleziona 1 carta e Scarta'
-                  : `Turno di ${view.players.find((p) => p.id === view.currentTurnPlayerId)?.name ?? ''}`
-                : 'Mano conclusa'}
+      {/* Oval / Circular Casino Table Stage */}
+      <main className="casino-stage">
+        <div className="casino-oval-felt" aria-hidden="true">
+          <span className="clockwise-hint">↻ Senso orario</span>
         </div>
 
-        {/* Live Last Move Action Feed */}
-        {st.lastTableAction && (
-          <div className="action-feed-pill" aria-live="polite">
-            <span>🎯 {st.lastTableAction.summary}</span>
-          </div>
-        )}
+        {/* Opponent Seats Positioned Around the Circle */}
+        <section className="oval-seats-layer" aria-label="Giocatori intorno al tavolo">
+          {seatedOpponents.map(({ opp, position }) => {
+            const active = view.currentTurnPlayerId === opp.id && view.phase !== 'HAND_END' && view.phase !== 'MATCH_END';
+            const act = st.botActivity?.playerId === opp.id ? st.botActivity : undefined;
+            return (
+              <OpponentSeat
+                key={opp.id}
+                opp={opp}
+                position={position}
+                active={active}
+                cardBack={st.cardBack}
+                thinking={act?.statusText}
+                bubble={act?.bubbleText}
+              />
+            );
+          })}
+        </section>
 
-        {/* Tutor / Proactive Coach Banner */}
-        {(st.tutorHint || proactiveCoach) && (
-          <div
-            className={`tutor-banner ${proactiveCoach?.urgency === 'critical' ? 'coach-critical' : ''}`}
-            role="status"
-          >
-            <div>
-              {proactiveCoach && !st.tutorHint && (
-                <div style={{ fontSize: '0.72rem', fontWeight: 700, color: proactiveCoach.urgency === 'critical' ? '#fde047' : '#7dd3fc', marginBottom: 2 }}>
-                  🧭 Coach: {proactiveCoach.headlineIt}
-                </div>
-              )}
-              <strong>💡 {activeHint!.titleIt}:</strong> {activeHint!.reasonIt}
+        {/* Center Piles + Table Melds inside the Oval */}
+        <div className="oval-center">
+          {/* Live Last Move Action Feed */}
+          {st.lastTableAction && (
+            <div className="action-feed-pill" aria-live="polite">
+              🎯 {st.lastTableAction.summary}
             </div>
-            <div style={{ display: 'flex', gap: '0.3rem', flexShrink: 0 }}>
-              {activeHint && activeHint.kind !== 'PASS_BUY' && (
+          )}
+
+          {/* Stock & Discard Piles */}
+          <div className="piles-row">
+            <div className="pile-slot">
+              <button
+                type="button"
+                className={`pile-btn ${mustDrawNow ? 'pulse-gold' : ''}`}
+                aria-label={`Pesca dal tallone (${view.stockCount} carte)`}
+                disabled={!mustDrawNow}
+                onClick={() => st.dispatchGameAction({ type: 'DRAW_STOCK', playerId: view.viewerId })}
+              >
+                <CardBack style={st.cardBack} badge={view.stockCount} />
+              </button>
+              <span className="pile-label">Tallone {mustDrawNow && '⬅'} <span className="kbd-hint">P</span></span>
+            </div>
+
+            <div className="pile-slot">
+              {view.discardTop ? (
                 <button
                   type="button"
-                  className="btn btn-gold"
-                  style={{ padding: '0.2rem 0.55rem', fontSize: '0.72rem', minBlockSize: 30 }}
-                  onClick={() => st.applyTutorSuggestion(activeHint)}
+                  className={`pile-btn ${mustDrawNow ? 'pulse-gold' : ''}`}
+                  aria-label={`Pesca dal pozzo ${formatCard(view.discardTop)}`}
+                  disabled={!mustDrawNow}
+                  onClick={() => st.dispatchGameAction({ type: 'DRAW_DISCARD', playerId: view.viewerId })}
                 >
-                  Esegui ✨
+                  <CardView card={view.discardTop} colorblind={st.colorblind} />
                 </button>
+              ) : (
+                <div className="discard-empty">Vuoto</div>
               )}
-              <button
-                type="button"
-                className="btn btn-ghost"
-                style={{ padding: '0.2rem 0.55rem', fontSize: '0.72rem', minBlockSize: 30 }}
-                onClick={() => {
-                  st.dismissTutorHint();
-                  if (proactiveCoach) setCoachDismissedKey(proactiveCoach.key);
-                }}
-              >
-                OK
-              </button>
+              <span className="pile-label">Pozzo ({view.discardCount})</span>
+            </div>
+          </div>
+
+          {/* Table Melds */}
+          <div className="melds-area" aria-label="Combinazioni sul tavolo">
+            {view.tableMelds.length === 0 ? (
+              <div className="contract-hint-pill">
+                Obiettivo Mano {view.handNumber}: <strong>{contractMeta.descIt}</strong>
+              </div>
+            ) : (
+              view.tableMelds.map((m) => {
+                const owner = view.players.find((p) => p.id === m.ownerId)?.name ?? '';
+                const isAttachTarget =
+                  view.viewerHasOpened &&
+                  inPlayStep &&
+                  (possibleAttachments.some((a) => a.meldId === m.id && (st.selectedIds.length === 0 || st.selectedIds.includes(a.cardId))) ||
+                    possibleSwaps.some((s) => s.meldId === m.id));
+                return (
+                  <div
+                    key={m.id}
+                    className={`meld-group ${isAttachTarget ? 'attachable' : ''}`}
+                    onClick={() => handleMeldClick(m)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') handleMeldClick(m); }}
+                    aria-label={`Combinazione di ${owner}`}
+                  >
+                    <div className="meld-cards">
+                      {m.cards.map((slot) => (
+                        <CardView key={slot.card.id} card={slot.card} small colorblind={st.colorblind} />
+                      ))}
+                    </div>
+                    <span className="meld-owner">{owner.split(' ')[0]} • {m.kind === 'PAIR' ? 'Coppia' : m.kind === 'SET' ? 'Tris/Poker' : 'Scala'}</span>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        {/* Unmistakable Center-Screen "È IL TUO TURNO!" Announcement */}
+        {showTurnSplash && (
+          <div className="turn-splash-overlay" aria-live="assertive" role="alert">
+            <div className="turn-splash-card">
+              <div className="turn-splash-title">È IL TUO TURNO!</div>
+              <div className="turn-splash-sub">
+                {mustDrawNow ? '1. Pesca dal Tallone o dal Pozzo' : '2. Cala le combinazioni • 3. Scarta'}
+              </div>
             </div>
           </div>
         )}
-
-        {/* Stock & Discard Piles */}
-        <div className="piles-row">
-          <div className="pile-slot">
-            <button
-              type="button"
-              className={`pile-btn ${(view.phase === 'DRAW' || canClaimPriority) && isMyTurn ? 'pulse-gold' : ''}`}
-              aria-label={`Pesca dal tallone (${view.stockCount} carte)`}
-              disabled={!((view.phase === 'DRAW' || canClaimPriority) && isMyTurn)}
-              onClick={() => st.dispatchGameAction({ type: 'DRAW_STOCK', playerId: view.viewerId })}
-            >
-              <CardBack style={st.cardBack} badge={view.stockCount} />
-            </button>
-            <span className="pile-label">Tallone <span className="kbd-hint">P</span></span>
-          </div>
-
-          <div className="pile-slot">
-            {view.discardTop ? (
-              <button
-                type="button"
-                className={`pile-btn ${(view.phase === 'DRAW' || canClaimPriority) && isMyTurn ? 'pulse-gold' : ''}`}
-                aria-label={`Pesca dal pozzo ${formatCard(view.discardTop)}`}
-                disabled={!((view.phase === 'DRAW' || canClaimPriority) && isMyTurn)}
-                onClick={() => st.dispatchGameAction({ type: 'DRAW_DISCARD', playerId: view.viewerId })}
-              >
-                <CardView card={view.discardTop} colorblind={st.colorblind} />
-              </button>
-            ) : (
-              <div
-                style={{
-                  width: 68,
-                  height: 98,
-                  borderRadius: 9,
-                  border: '2px dashed rgba(251,191,36,0.35)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontSize: '0.7rem',
-                  color: '#a7f3d0'
-                }}
-              >
-                Vuoto
-              </div>
-            )}
-            <span className="pile-label">Pozzo ({view.discardCount})</span>
-          </div>
-        </div>
-
-        {/* Table Melds */}
-        <div className="melds-area" aria-label="Combinazioni sul tavolo">
-          {view.tableMelds.length === 0 ? (
-            <div style={{ fontSize: '0.78rem', color: 'rgba(209,250,229,0.6)', padding: '0.6rem' }}>
-              Obiettivo: {contractMeta.descIt}
-            </div>
-          ) : (
-            view.tableMelds.map((m) => {
-              const owner = view.players.find((p) => p.id === m.ownerId)?.name ?? '';
-              const isAttachTarget =
-                view.viewerHasOpened &&
-                isMyTurn &&
-                view.phase === 'PLAY' &&
-                (possibleAttachments.some((a) => a.meldId === m.id && (st.selectedIds.length === 0 || st.selectedIds.includes(a.cardId))) ||
-                  possibleSwaps.some((s) => s.meldId === m.id));
-              return (
-                <div
-                  key={m.id}
-                  className={`meld-group ${isAttachTarget ? 'attachable' : ''}`}
-                  onClick={() => handleMeldClick(m)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') handleMeldClick(m); }}
-                  aria-label={`Combinazione di ${owner}`}
-                >
-                  <div className="meld-cards">
-                    {m.cards.map((slot) => (
-                      <CardView key={slot.card.id} card={slot.card} small colorblind={st.colorblind} />
-                    ))}
-                  </div>
-                  <span className="meld-owner">{owner.split(' ')[0]} • {m.kind === 'PAIR' ? 'Coppia' : m.kind === 'SET' ? 'Tris/Poker' : 'Scala'}</span>
-                </div>
-              );
-            })
-          )}
-        </div>
       </main>
 
-      {/* Floating 3-Second COMPRO! Banner */}
+      {/* Floating COMPRO! Banner with Direct Coach Verdict */}
       {canBuyNow && view.buyWindow && (
         <div className="buy-banner" role="alertdialog" aria-label="Finestra per comprare la carta">
           <CardView card={view.buyWindow.card} small colorblind={st.colorblind} />
           <div style={{ flex: 1, minInlineSize: 0 }}>
-            <div style={{ fontWeight: 800, color: '#fef3c7', fontSize: '0.94rem' }}>
+            <div style={{ fontWeight: 800, color: '#fef3c7', fontSize: '0.92rem' }}>
               COMPRO {formatCard(view.buyWindow.card)}!
             </div>
-            <div style={{ fontSize: '0.72rem', color: '#fde68a' }}>
+            <div style={{ fontSize: '0.7rem', color: '#fde68a' }}>
               +{view.rules.buyPenaltyCards} carta penalità • {st.buySecondsLeft.toFixed(1)}s • {view.viewerBuysUsed}/{view.rules.maxBuysPerHand}
             </div>
-            {proactiveCoach?.reason === 'CRUCIAL_BUY' && (
-              <div style={{ fontSize: '0.68rem', fontWeight: 800, color: '#4edea3', marginTop: 2 }}>
-                🔥 {proactiveCoach.headlineIt}
+            {buyAdvice && (
+              <div style={{ fontSize: '0.68rem', fontWeight: 800, marginTop: 2, color: buyAdvice.kind === 'BUY' ? '#4edea3' : '#e2e8f0' }}>
+                {buyAdvice.kind === 'BUY'
+                  ? `👍 CONSIGLIO: Compra! ${buyAdvice.reasonIt}`
+                  : '✋ CONSIGLIO: Lascia stare (non serve ora)'}
               </div>
             )}
           </div>
@@ -583,8 +653,65 @@ export function GameTable() {
         </div>
       )}
 
-      {/* Player Hand Dock */}
-      <footer className="hand-dock">
+      {/* Player Hand Dock (Glows Gold when it's YOUR turn!) */}
+      <footer className={`hand-dock ${isMyTurn ? 'my-turn-active' : 'not-my-turn'}`}>
+        {/* Turn Header + 3-Step Visual Guide */}
+        <div className="turn-guide-row">
+          <span className={`turn-pill ${isMyTurn ? 'mine' : 'waiting'}`}>
+            {isMyTurn ? '🟢 È IL TUO TURNO' : `⏳ Turno di ${currentTurnName}…`}
+          </span>
+
+          {isMyTurn && (
+            <div className="step-tracker" aria-label="Fasi del turno">
+              <span className={`step-chip ${mustDrawNow ? 'now' : 'done'}`}>① Pesca</span>
+              <span className={`step-chip ${inPlayStep && (possibleOpenings.length > 0 || possibleAttachments.length > 0) ? 'now' : inPlayStep ? 'opt' : ''}`}>
+                ② Apri/Cala
+              </span>
+              <span className={`step-chip ${inPlayStep ? 'now' : ''}`}>③ Scarta 1</span>
+            </div>
+          )}
+        </div>
+
+        {/* Always-On Friendly Coach Bar */}
+        {!st.rankedMode && (st.tutorHint || proactiveCoach || (st.autoCoachEnabled && (liveSuggestion || preTurnTip))) && (
+          <div className={`coach-bar ${proactiveCoach?.urgency === 'critical' ? 'coach-critical' : isMyTurn ? 'coach-active' : ''}`} role="status">
+            <div className="coach-bar-text">
+              {isMyTurn && liveSuggestion ? (
+                <>
+                  <strong>🧭 Coach:</strong>{' '}
+                  {proactiveCoach && !st.tutorHint ? (
+                    <span>{proactiveCoach.headlineIt} — <em>{liveSuggestion.titleIt}</em></span>
+                  ) : (
+                    <span>{liveSuggestion.titleIt} ({liveSuggestion.reasonIt})</span>
+                  )}
+                </>
+              ) : st.tutorHint ? (
+                <><strong>💡 {st.tutorHint.titleIt}:</strong> {st.tutorHint.reasonIt}</>
+              ) : (
+                <><strong>🧭 Coach:</strong> {preTurnTip?.statusIt}</>
+              )}
+            </div>
+            {isMyTurn && liveSuggestion && liveSuggestion.kind !== 'PASS_BUY' && (
+              <button
+                type="button"
+                className="btn btn-gold coach-exec-btn"
+                onClick={() => st.applyTutorSuggestion(liveSuggestion)}
+              >
+                {liveSuggestion.kind === 'OPEN'
+                  ? 'Apri ✨'
+                  : liveSuggestion.kind === 'DRAW_STOCK'
+                    ? 'Pesca ✨'
+                    : liveSuggestion.kind === 'DRAW_DISCARD'
+                      ? 'Prendi Pozzo ✨'
+                      : liveSuggestion.kind === 'DISCARD'
+                        ? 'Scarta consigliata ✨'
+                        : 'Fallo per me ✨'}
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Quick Status + Sort Row */}
         <div className="action-bar">
           <span className={`badge ${viewerPublic.hasOpened ? 'badge-emerald' : 'badge-muted'}`}>
             {viewerPublic.hasOpened ? 'APERTO ✓' : 'CHIUSA'}
@@ -634,53 +761,82 @@ export function GameTable() {
           </div>
         )}
 
+        {/* Player Cards Strip */}
         <div className="hand-scroll">
           <div className="hand-cards-strip">
-            {orderedHand.map((card) => (
-              <CardView
-                key={card.id}
-                card={card}
-                colorblind={st.colorblind}
-                selected={st.selectedIds.includes(card.id)}
-                tutorHighlight={tutorCardSet.has(card.id)}
-                onClick={() => st.toggleCardSelect(card.id)}
-                draggable
-                onDragStart={() => setDraggedCardId(card.id)}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={() => {
-                  if (draggedCardId) st.reorderHand(draggedCardId, card.id);
-                  setDraggedCardId(null);
-                }}
-              />
-            ))}
+            {orderedHand.map((card) => {
+              const isCoachCard = coachCardSet.has(card.id);
+              return (
+                <CardView
+                  key={card.id}
+                  card={card}
+                  colorblind={st.colorblind}
+                  selected={st.selectedIds.includes(card.id)}
+                  tutorHighlight={isCoachCard}
+                  coachBadge={isCoachCard && !st.selectedIds.includes(card.id)}
+                  onClick={() => st.toggleCardSelect(card.id)}
+                  draggable
+                  onDragStart={() => setDraggedCardId(card.id)}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={() => {
+                    if (draggedCardId) st.reorderHand(draggedCardId, card.id);
+                    setDraggedCardId(null);
+                  }}
+                />
+              );
+            })}
           </div>
         </div>
 
+        {/* Direct Action Buttons */}
         <div className="action-bar" style={{ paddingBottom: '0.15rem' }}>
-          <button
-            type="button"
-            className={possibleOpenings.length > 0 && !view.viewerHasOpened ? 'btn btn-gold' : 'btn btn-primary'}
-            disabled={view.phase !== 'PLAY' || !isMyTurn}
-            onClick={handleOpenOrMeld}
-          >
-            {!view.viewerHasOpened
-              ? possibleOpenings.length > 0
-                ? 'Apri Ora! ✨'
-                : 'Apri'
-              : st.selectedIds.length >= 3
-                ? 'Cala Combinazione'
-                : 'Attacca'}
-            <span className="kbd-hint">↵</span>
-          </button>
+          {mustDrawNow ? (
+            <>
+              <button
+                type="button"
+                className="btn btn-gold"
+                onClick={() => st.dispatchGameAction({ type: 'DRAW_STOCK', playerId: view.viewerId })}
+              >
+                Pesca dal Tallone <span className="kbd-hint">P</span>
+              </button>
+              {view.discardTop && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => st.dispatchGameAction({ type: 'DRAW_DISCARD', playerId: view.viewerId })}
+                >
+                  Prendi {formatCard(view.discardTop)} dal Pozzo
+                </button>
+              )}
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                className={possibleOpenings.length > 0 && !view.viewerHasOpened ? 'btn btn-gold' : 'btn btn-primary'}
+                disabled={!inPlayStep}
+                onClick={handleOpenOrMeld}
+              >
+                {!view.viewerHasOpened
+                  ? possibleOpenings.length > 0
+                    ? 'Apri Ora! ✨'
+                    : 'Apri'
+                  : st.selectedIds.length >= 3
+                    ? 'Cala Combinazione'
+                    : 'Attacca'}
+                <span className="kbd-hint">↵</span>
+              </button>
 
-          <button
-            type="button"
-            className="btn btn-danger"
-            disabled={view.phase !== 'PLAY' || !isMyTurn || st.selectedIds.length !== 1}
-            onClick={handleDiscard}
-          >
-            Scarta
-          </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                disabled={!inPlayStep || st.selectedIds.length !== 1}
+                onClick={handleDiscard}
+              >
+                {selectedSingleCard ? `Scarta ${formatCard(selectedSingleCard)}` : 'Scarta'}
+              </button>
+            </>
+          )}
 
           {view.phase === 'HAND_END' && !st.isOnlineMatch && (
             <button

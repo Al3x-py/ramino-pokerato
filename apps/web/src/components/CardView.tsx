@@ -20,6 +20,7 @@ export function CardView({
   card,
   selected = false,
   tutorHighlight = false,
+  coachBadge = false,
   small = false,
   colorblind = true,
   onClick,
@@ -31,6 +32,7 @@ export function CardView({
   card: PlayingCard;
   selected?: boolean;
   tutorHighlight?: boolean;
+  coachBadge?: boolean;
   small?: boolean;
   colorblind?: boolean;
   onClick?: () => void;
@@ -70,6 +72,9 @@ export function CardView({
         <span>{rankText}</span>
         <span style={{ fontSize: card.isJoker ? '0.52em' : '0.88em' }}>{suitSym}</span>
       </span>
+      {coachBadge && !small && (
+        <span className="coach-card-badge" aria-hidden="true">★</span>
+      )}
     </button>
   );
 }

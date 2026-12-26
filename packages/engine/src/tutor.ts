@@ -396,3 +396,74 @@ export function detectPlayerDifficulty(
 
   return null;
 }
+
+/**
+ * Generates a calm, human-friendly 1-line prep tip shown while opponents are playing
+ * so the player always knows how close they are to opening or closing.
+ */
+export function buildPreTurnCoachTip(view: PlayerGameView): {
+  statusIt: string;
+  cardIds: string[];
+  readyToOpen: boolean;
+} {
+  const { viewerHand: hand, contract, rules, viewerHasOpened, tableMelds } = view;
+  if (!viewerHasOpened) {
+    const openings = findPossibleOpenings(hand, contract, rules, 1);
+    if (openings.length > 0) {
+      const cards = openings[0]!.flat();
+      return {
+        statusIt: `Ottimo! Hai già ${cards.map(formatCard).join(' ')} pronte per aprire appena tocca a te.`,
+        cardIds: cards.map((c) => c.id),
+        readyToOpen: true
+      };
+    }
+    const jokers = hand.filter((c) => c.isJoker);
+    if (contract === 'PAIR') {
+      const honors = hand.filter((c) => !c.isJoker && c.rank !== null && c.rank >= 11);
+      if (honors.length > 0) {
+        return {
+          statusIt: `Per la Coppia ti basta un altro ${formatCard(honors[0]!)[0]} o un Jolly: tieni d’occhio il pozzo!`,
+          cardIds: [honors[0]!.id],
+          readyToOpen: false
+        };
+      }
+      return {
+        statusIt: 'Cerca una coppia di figure (J, Q, K) o Assi per aprire la Mano 1.',
+        cardIds: jokers.map((j) => j.id),
+        readyToOpen: false
+      };
+    }
+    return {
+      statusIt: jokers.length > 0
+        ? `Hai ${jokers.length} Jolly in mano: usalo per completare l’apertura richiesta!`
+        : 'Osserva gli scarti: se esce una carta utile puoi premere COMPRO!',
+      cardIds: jokers.map((j) => j.id),
+      readyToOpen: false
+    };
+  }
+
+  const atts = findPossibleAttachments(hand, tableMelds, rules);
+  if (atts.length > 0) {
+    return {
+      statusIt: `Al tuo turno puoi attaccare ${formatCard(atts[0]!.card)} sul tavolo!`,
+      cardIds: [atts[0]!.cardId],
+      readyToOpen: false
+    };
+  }
+
+  const freeMelds = findFreeMelds(hand, rules, true);
+  if (freeMelds.length > 0) {
+    const m = freeMelds[0]!;
+    return {
+      statusIt: `Hai pronta la combinazione ${m.map(formatCard).join(' ')} da calare!`,
+      cardIds: m.map((c) => c.id),
+      readyToOpen: false
+    };
+  }
+
+  return {
+    statusIt: 'Sei già aperto! Cerca tris, scale o attacchi per chiudere la mano.',
+    cardIds: [],
+    readyToOpen: false
+  };
+}
