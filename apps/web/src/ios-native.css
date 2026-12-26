@@ -1,0 +1,141 @@
+/* iOS PWA & Native-Feel Overrides */
+
+*,
+*::before,
+*::after {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+input,
+textarea,
+[contenteditable='true'] {
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-touch-callout: default;
+}
+
+html,
+body {
+  overscroll-behavior: none;
+}
+
+html.is-table,
+html.is-table body {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  width: 100%;
+  height: 100%;
+}
+
+html.is-table #root {
+  height: 100%;
+  min-block-size: 0;
+  overflow: hidden;
+}
+
+.app-shell {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+}
+
+.nav-tab {
+  transition: transform 0.12s ease, opacity 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.btn:active:not(:disabled),
+.nav-tab:active {
+  transform: scale(0.96);
+  opacity: 0.85;
+}
+
+.playing-card:active {
+  transform: scale(0.97);
+}
+
+.playing-card.selected:active {
+  transform: translateY(-16px) scale(0.97) !important;
+}
+
+@media (display-mode: standalone) {
+  .lobby-header {
+    padding-top: max(0.75rem, env(safe-area-inset-top, 0px));
+  }
+}
+
+.ios-hint-pill {
+  position: fixed;
+  top: calc(3.2rem + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 65;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  max-width: min(
+    calc(100vw - 1.5rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)),
+    460px
+  );
+  padding: 0.42rem 0.55rem 0.42rem 0.85rem;
+  border-radius: var(--radius-full, 999px);
+  background: rgba(5, 28, 20, 0.92);
+  border: 1px solid var(--border-gold-strong, rgba(251, 191, 36, 0.72));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+  color: #fef3c7;
+  font-size: 0.76rem;
+  font-weight: 600;
+  line-height: 1.3;
+  pointer-events: none;
+}
+
+.ios-hint-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ios-hint-dismiss {
+  pointer-events: auto;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  min-block-size: 24px;
+  min-inline-size: 24px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 191, 36, 0.4);
+  background: rgba(251, 191, 36, 0.14);
+  color: #fde68a;
+  font-size: 0.95rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ios-hint-dismiss:active {
+  transform: scale(0.92);
+  opacity: 0.85;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn:active:not(:disabled),
+  .nav-tab:active,
+  .playing-card:active,
+  .playing-card.selected:active,
+  .ios-hint-dismiss:active {
+    transform: none;
+  }
+
+  .nav-tab,
+  .ios-hint-pill {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

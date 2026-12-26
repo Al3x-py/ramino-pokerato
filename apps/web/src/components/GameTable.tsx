@@ -493,7 +493,7 @@ export function GameTable() {
         <div style={{ display: 'flex', gap: '0.25rem', alignItems: 'center' }}>
           <button
             type="button"
-            className="btn btn-ghost"
+            className="btn btn-ghost pace-btn"
             style={{ padding: '0.2rem 0.45rem', fontSize: '0.68rem', minBlockSize: 30 }}
             aria-label="Velocità di gioco"
             onClick={() => {
@@ -720,64 +720,66 @@ export function GameTable() {
 
       {/* Player Hand Dock (Glows Gold when it's YOUR turn!) */}
       <footer className={`hand-dock ${isMyTurn ? 'my-turn-active' : 'not-my-turn'}`}>
-        {/* Turn Header + 3-Step Visual Guide */}
-        <div className="turn-guide-row">
-          <span className={`turn-pill ${isMyTurn ? 'mine' : 'waiting'}`}>
-            {isMyTurn ? `🟢 ${t.yourTurn}` : `⏳ ${t.waitingTurn} ${currentTurnName}…`}
-          </span>
+        {/* Turn Header + 3-Step Visual Guide + Friendly Coach Bar */}
+        <div className="hand-dock-top-row">
+          <div className="turn-guide-row">
+            <span className={`turn-pill ${isMyTurn ? 'mine' : 'waiting'}`}>
+              {isMyTurn ? `🟢 ${t.yourTurn}` : `⏳ ${t.waitingTurn} ${currentTurnName}…`}
+            </span>
 
-          {isMyTurn && (
-            <div className="step-tracker" aria-label="Fasi del turno">
-              <span className={`step-chip ${mustDrawNow ? 'now' : 'done'}`}>① Pesca</span>
-              <span className={`step-chip ${inPlayStep && !lockedAfterOpen && (possibleOpenings.length > 0 || possibleAttachments.length > 0) ? 'now' : lockedAfterOpen ? 'done' : inPlayStep ? 'opt' : ''}`}>
-                {lockedAfterOpen ? '② Aperto ✓ (altre giocate dal 2° giro)' : '② Apri/Cala'}
-              </span>
-              <span className={`step-chip ${inPlayStep ? 'now' : ''}`}>③ Scarta 1</span>
+            {isMyTurn && (
+              <div className="step-tracker" aria-label="Fasi del turno">
+                <span className={`step-chip ${mustDrawNow ? 'now' : 'done'}`}>① Pesca</span>
+                <span className={`step-chip ${inPlayStep && !lockedAfterOpen && (possibleOpenings.length > 0 || possibleAttachments.length > 0) ? 'now' : lockedAfterOpen ? 'done' : inPlayStep ? 'opt' : ''}`}>
+                  {lockedAfterOpen ? '② Aperto ✓ (altre giocate dal 2° giro)' : '② Apri/Cala'}
+                </span>
+                <span className={`step-chip ${inPlayStep ? 'now' : ''}`}>③ Scarta 1</span>
+              </div>
+            )}
+          </div>
+
+          {/* Always-On Friendly Coach Bar */}
+          {!st.rankedMode && (st.tutorHint || proactiveCoach || (st.autoCoachEnabled && (liveSuggestion || preTurnTip))) && (
+            <div className={`coach-bar ${proactiveCoach?.urgency === 'critical' ? 'coach-critical' : isMyTurn ? 'coach-active' : ''}`} role="status">
+              <div className="coach-bar-text">
+                {isMyTurn && liveSuggestion ? (
+                  <>
+                    <strong>🧭 Coach:</strong>{' '}
+                    {proactiveCoach && !st.tutorHint ? (
+                      <span>{proactiveCoach.headlineIt} — <em>{liveSuggestion.titleIt}</em></span>
+                    ) : (
+                      <span>{liveSuggestion.titleIt} ({liveSuggestion.reasonIt})</span>
+                    )}
+                  </>
+                ) : st.tutorHint ? (
+                  <><strong>💡 {st.tutorHint.titleIt}:</strong> {st.tutorHint.reasonIt}</>
+                ) : (
+                  <><strong>🧭 Coach:</strong> {preTurnTip?.statusIt}</>
+                )}
+              </div>
+              {isMyTurn && liveSuggestion && liveSuggestion.kind !== 'PASS_BUY' && (
+                <button
+                  type="button"
+                  className="btn btn-gold coach-exec-btn"
+                  onClick={() => st.applyTutorSuggestion(liveSuggestion)}
+                >
+                  {liveSuggestion.kind === 'OPEN'
+                    ? 'Apri ✨'
+                    : liveSuggestion.kind === 'DRAW_STOCK'
+                      ? 'Pesca ✨'
+                      : liveSuggestion.kind === 'DRAW_DISCARD'
+                        ? `Prendi ${t.drawDiscard} ✨`
+                        : liveSuggestion.kind === 'DISCARD'
+                          ? 'Scarta consigliata ✨'
+                          : 'Fallo per me ✨'}
+                </button>
+              )}
             </div>
           )}
         </div>
 
-        {/* Always-On Friendly Coach Bar */}
-        {!st.rankedMode && (st.tutorHint || proactiveCoach || (st.autoCoachEnabled && (liveSuggestion || preTurnTip))) && (
-          <div className={`coach-bar ${proactiveCoach?.urgency === 'critical' ? 'coach-critical' : isMyTurn ? 'coach-active' : ''}`} role="status">
-            <div className="coach-bar-text">
-              {isMyTurn && liveSuggestion ? (
-                <>
-                  <strong>🧭 Coach:</strong>{' '}
-                  {proactiveCoach && !st.tutorHint ? (
-                    <span>{proactiveCoach.headlineIt} — <em>{liveSuggestion.titleIt}</em></span>
-                  ) : (
-                    <span>{liveSuggestion.titleIt} ({liveSuggestion.reasonIt})</span>
-                  )}
-                </>
-              ) : st.tutorHint ? (
-                <><strong>💡 {st.tutorHint.titleIt}:</strong> {st.tutorHint.reasonIt}</>
-              ) : (
-                <><strong>🧭 Coach:</strong> {preTurnTip?.statusIt}</>
-              )}
-            </div>
-            {isMyTurn && liveSuggestion && liveSuggestion.kind !== 'PASS_BUY' && (
-              <button
-                type="button"
-                className="btn btn-gold coach-exec-btn"
-                onClick={() => st.applyTutorSuggestion(liveSuggestion)}
-              >
-                {liveSuggestion.kind === 'OPEN'
-                  ? 'Apri ✨'
-                  : liveSuggestion.kind === 'DRAW_STOCK'
-                    ? 'Pesca ✨'
-                    : liveSuggestion.kind === 'DRAW_DISCARD'
-                      ? `Prendi ${t.drawDiscard} ✨`
-                      : liveSuggestion.kind === 'DISCARD'
-                        ? 'Scarta consigliata ✨'
-                        : 'Fallo per me ✨'}
-              </button>
-            )}
-          </div>
-        )}
-
         {/* Quick Status + Sort Row */}
-        <div className="action-bar">
+        <div className="action-bar hand-dock-status-bar">
           <span className={`badge ${viewerPublic.hasOpened ? 'badge-emerald' : 'badge-muted'}`}>
             {viewerPublic.hasOpened ? `${t.opened} ✓` : t.closed}
           </span>
@@ -854,7 +856,7 @@ export function GameTable() {
         </div>
 
         {/* Direct Action Buttons */}
-        <div className="action-bar" style={{ paddingBottom: '0.15rem' }}>
+        <div className="action-bar hand-dock-play-bar" style={{ paddingBottom: '0.15rem' }}>
           {mustDrawNow ? (
             <>
               <button
@@ -980,7 +982,7 @@ export function GameTable() {
           aria-modal="true"
           aria-label="Riepilogo mano"
         >
-          <div className="glass-panel" style={{ width: 'min(520px, 100%)', padding: '1.25rem' }}>
+          <div className="glass-panel hand-end-panel" style={{ width: 'min(520px, 100%)', padding: '1.25rem' }}>
             <h2 style={{ margin: '0 0 0.25rem', color: '#fbbf24' }}>
               {view.phase === 'MATCH_END'
                 ? `🏆 Vince ${view.players.find((p) => p.id === view.winnerId)?.name ?? '—'}!`

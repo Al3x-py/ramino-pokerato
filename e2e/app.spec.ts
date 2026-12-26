@@ -6,8 +6,9 @@ const SHOTS_DIR = join(process.cwd(), 'docs', 'screenshots');
 mkdirSync(SHOTS_DIR, { recursive: true });
 
 test('full Ramino Pokerato flow and screenshots', async ({ page }, testInfo) => {
-  const isMobile = testInfo.project.name === 'iphone-15';
-  const prefix = isMobile ? 'iphone' : 'mac';
+  const name = testInfo.project.name;
+  const isMobile = name !== 'macbook-pro';
+  const prefix = name === 'iphone-15' ? 'iphone' : name === 'iphone-16-landscape' ? 'iphone-landscape' : 'mac';
 
   await page.goto('/');
   await expect(page.getByRole('heading', { name: /Il vero Ramino Pokerato/i })).toBeVisible();
@@ -40,7 +41,7 @@ test('full Ramino Pokerato flow and screenshots', async ({ page }, testInfo) => 
   if (!isMobile) {
     await page.screenshot({ path: join(SHOTS_DIR, `${prefix}-scoreboard.png`), fullPage: false });
   }
-  await page.getByRole('button', { name: 'Chiudi' }).click();
+  await page.getByRole('button', { name: 'Chiudi', exact: true }).click();
 
   // Sort cards
   await page.getByRole('button', { name: /Valore/i }).click();

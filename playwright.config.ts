@@ -28,6 +28,16 @@ export default defineConfig({
       }
     },
     {
+      name: 'iphone-16-landscape',
+      use: {
+        browserName: 'chromium',
+        viewport: { width: 852, height: 393 },
+        deviceScaleFactor: 3,
+        isMobile: true,
+        hasTouch: true
+      }
+    },
+    {
       name: 'macbook-pro',
       use: {
         browserName: 'chromium',

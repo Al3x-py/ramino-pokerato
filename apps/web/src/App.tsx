@@ -3,6 +3,7 @@ import { BarChart3, Gamepad2, Sliders, Trophy, Users } from 'lucide-react';
 import { getLeagueForElo, UI_STRINGS } from '@ramino/shared';
 import { useGameStore, type ScreenMode } from './store';
 import { GameTable } from './components/GameTable';
+import { IosHints } from './components/IosHints';
 import {
   BotsAndLeaderboardView,
   HomeLobbyView,
@@ -33,6 +34,15 @@ export function App() {
     else document.documentElement.setAttribute('data-theme', st.theme);
   }, [st.theme]);
 
+  // Lock viewport scroll on TABLE screen for native iOS feel
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('is-table', st.screen === 'TABLE');
+    return () => {
+      root.classList.remove('is-table');
+    };
+  }, [st.screen]);
+
   // Deep-link invite ?room=CODE
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -52,6 +62,7 @@ export function App() {
     return (
       <>
         <GameTable />
+        <IosHints screen={st.screen} />
         {st.toast && <div className="toast-float" role="status" aria-live="polite">{st.toast}</div>}
       </>
     );
@@ -105,6 +116,8 @@ export function App() {
         {st.screen === 'STATS' && <StatsAndReplayView />}
         {st.screen === 'TUTORIAL' && <TutorialView />}
       </main>
+
+      <IosHints screen={st.screen} />
 
       {st.toast && (
         <div className="toast-float" role="status" aria-live="polite">

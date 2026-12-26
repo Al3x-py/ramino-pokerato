@@ -81,11 +81,38 @@ export function playTone(kind: 'card' | 'open' | 'buy' | 'win' | 'error' | 'turn
   }
 }
 
-export function haptic(pattern: number | number[], enabled: boolean): void {
-  if (!enabled || typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
+let iosHapticLabel: HTMLLabelElement | null = null;
+
+function triggerIosSwitchHaptic(): void {
+  if (typeof document === 'undefined' || !document.body) return;
   try {
-    navigator.vibrate(pattern);
+    if (!iosHapticLabel || !iosHapticLabel.isConnected) {
+      const label = document.createElement('label');
+      label.setAttribute('aria-hidden', 'true');
+      label.style.cssText =
+        'position:fixed;opacity:0;pointer-events:none;width:1px;height:1px;overflow:hidden;';
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.setAttribute('switch', '');
+      label.appendChild(input);
+      document.body.appendChild(label);
+      iosHapticLabel = label;
+    }
+    iosHapticLabel.click();
   } catch {
-    // Unsupported on iOS Safari silently ignored
+    // Unsupported or blocked silently ignored
   }
+}
+
+export function haptic(pattern: number | number[], enabled: boolean): void {
+  if (!enabled || typeof navigator === 'undefined') return;
+  if (typeof navigator.vibrate === 'function') {
+    try {
+      navigator.vibrate(pattern);
+      return;
+    } catch {
+      // Fallback below if vibrate throws
+    }
+  }
+  triggerIosSwitchHaptic();
 }

@@ -1777,3 +1777,507 @@ html[data-theme='light'] .field select {
     animation-duration: 0.01ms !important;
   }
 }
+
+/* Transparent default layout wrapper for portrait & desktop */
+.hand-dock-top-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  width: 100%;
+  min-inline-size: 0;
+}
+
+/* ==================== iOS LANDSCAPE COMPACT LAYOUT ==================== */
+@media (orientation: landscape) and (max-height: 500px) {
+  .table-shell {
+    padding-top: max(0.15rem, env(safe-area-inset-top, 0px));
+    padding-bottom: max(0.2rem, env(safe-area-inset-bottom, 0px));
+    padding-left: max(0.4rem, env(safe-area-inset-left, 0px));
+    padding-right: max(0.4rem, env(safe-area-inset-right, 0px));
+    gap: 0.15rem;
+  }
+
+  /* Compact top bar */
+  .table-topbar {
+    max-height: 34px;
+    padding: 0.15rem 0.45rem;
+    gap: 0.3rem;
+  }
+
+  .table-topbar .btn-icon {
+    width: 28px;
+    height: 28px;
+    min-inline-size: 28px;
+    min-block-size: 28px;
+    padding: 0.15rem;
+  }
+
+  .table-topbar .pace-btn {
+    font-size: 0.64rem !important;
+    min-block-size: 26px !important;
+    padding: 0.1rem 0.38rem !important;
+  }
+
+  .contract-title {
+    font-size: 0.72rem;
+    line-height: 1.05;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+
+  .hand-dots {
+    gap: 3px;
+    margin-top: 2px;
+  }
+
+  .hand-dot {
+    width: 5px;
+    height: 5px;
+  }
+
+  /* Oval casino stage overrides (beats >= 768px and >= 1200px rules) */
+  .casino-oval-felt {
+    inset: 4px 70px 2px;
+    border-width: 2px;
+    padding-bottom: 0;
+  }
+
+  .clockwise-hint {
+    display: none;
+  }
+
+  .oval-seats-layer {
+    position: absolute;
+    inset: 0;
+    display: block;
+    padding: 0;
+  }
+
+  .oval-seat {
+    position: absolute;
+    flex: none;
+    gap: 0.15rem;
+  }
+
+  .seat-north {
+    top: 2px;
+    left: 50%;
+    transform: translateX(-50%);
+    flex-direction: row;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .seat-west {
+    top: 50%;
+    left: 6px;
+    transform: translateY(-50%);
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .seat-east {
+    top: 50%;
+    right: 6px;
+    transform: translateY(-50%);
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .seat-card {
+    max-width: 146px;
+    padding: 0.16rem 0.3rem;
+    border-radius: 9px;
+    gap: 1px;
+  }
+
+  .seat-north .seat-card {
+    max-width: 158px;
+  }
+
+  .seat-card-top {
+    gap: 0.24rem;
+  }
+
+  .seat-card-top > svg {
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+  }
+
+  .seat-stats svg {
+    width: 9px;
+    height: 9px;
+    flex-shrink: 0;
+  }
+
+  .seat-stats .badge,
+  .seat-card-info .badge {
+    font-size: 0.48rem !important;
+    padding: 0.04rem 0.22rem !important;
+    line-height: 1.1;
+    white-space: nowrap;
+  }
+
+  .seat-name {
+    font-size: 0.62rem;
+    line-height: 1.05;
+  }
+
+  .seat-stats {
+    font-size: 0.54rem;
+    gap: 0.2rem;
+    flex-wrap: nowrap;
+  }
+
+  .seat-turn-tag {
+    font-size: 0.48rem;
+    padding: 0.04rem 0.26rem;
+    line-height: 1.1;
+  }
+
+  .seat-bubble {
+    font-size: 0.52rem;
+    line-height: 1.1;
+  }
+
+  .seat-bubble.speech {
+    padding: 0.08rem 0.26rem;
+  }
+
+  .bot-think-bar {
+    height: 3px;
+    margin-top: 1px;
+  }
+
+  /* Opponent face-down fans */
+  .opp-fan {
+    width: 64px;
+    height: 26px;
+  }
+
+  .opp-fan-card {
+    width: 18px;
+    height: 26px;
+    border-radius: 3px;
+  }
+
+  .opp-fan-west,
+  .opp-fan-east {
+    transform: none;
+    margin-left: 0;
+    margin-right: 0;
+  }
+
+  .opp-fan-count {
+    bottom: -2px;
+    right: 2px;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 3px;
+    font-size: 0.52rem;
+  }
+
+  /* Center arena */
+  .oval-center {
+    padding: 50px 156px 4px;
+    gap: 0.16rem;
+    overflow: hidden;
+  }
+
+  .action-feed-pill {
+    font-size: 0.6rem;
+    padding: 0.1rem 0.45rem;
+    line-height: 1.1;
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex-shrink: 0;
+  }
+
+  .oval-board-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 114px;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .melds-showcase {
+    max-height: 100%;
+    padding: 0.12rem 0.2rem;
+    gap: 0.3rem;
+  }
+
+  .melds-empty-hint {
+    gap: 0.18rem;
+    padding: 0.15rem 0.3rem;
+  }
+
+  .contract-hint-pill {
+    font-size: 0.62rem;
+    padding: 0.14rem 0.48rem;
+  }
+
+  .melds-empty-sub {
+    font-size: 0.58rem;
+    line-height: 1.2;
+  }
+
+  .meld-group {
+    padding: 0.2rem 0.3rem;
+    border-radius: 8px;
+    gap: 0.12rem;
+    min-block-size: 0;
+  }
+
+  .meld-owner {
+    font-size: 0.56rem;
+  }
+
+  .meld-attach-badge {
+    font-size: 0.48rem;
+    padding: 0 4px;
+  }
+
+  .meld-cards > * + * {
+    margin-left: -12px;
+  }
+
+  .playing-card.meld-card {
+    width: 40px;
+    height: 58px;
+    padding: 2px 3px;
+    border-radius: 6px;
+  }
+
+  .playing-card.meld-card .card-corner {
+    font-size: 0.66rem;
+  }
+
+  .playing-card.meld-card .card-center-suit {
+    font-size: 1.05rem;
+  }
+
+  /* Compact side piles dock in row layout to guarantee zero vertical clipping */
+  .side-piles-dock {
+    flex-direction: row;
+    gap: 0.35rem;
+    padding: 0.22rem 0.28rem;
+    margin-bottom: 0;
+    border-radius: 10px;
+    justify-content: center;
+  }
+
+  .pile-slot {
+    gap: 0.12rem;
+  }
+
+  .pile-btn {
+    min-block-size: 0;
+  }
+
+  .pile-btn .playing-card.small,
+  .discard-empty {
+    width: 38px;
+    height: 54px;
+    border-radius: 5px;
+  }
+
+  .pile-draw-tag {
+    font-size: 0.44rem;
+    top: -8px;
+    padding: 1px 4px;
+  }
+
+  .pile-label {
+    font-size: 0.56rem;
+    line-height: 1;
+  }
+
+  /* Hand dock (~158px max) */
+  .hand-dock {
+    gap: 0.12rem;
+    padding: 0.14rem 0.35rem 0.1rem;
+    border-radius: var(--radius-md) var(--radius-md) 0 0;
+  }
+
+  .hand-dock.my-turn-active {
+    border-top-width: 2px;
+  }
+
+  .hand-dock-top-row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3rem;
+  }
+
+  .turn-guide-row {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+    gap: 0.2rem;
+  }
+
+  .turn-pill {
+    font-size: 0.62rem;
+    padding: 0.1rem 0.45rem;
+    white-space: nowrap;
+  }
+
+  .step-tracker {
+    display: none;
+  }
+
+  .coach-bar {
+    flex: 1 1 0;
+    min-inline-size: 0;
+    max-width: none;
+    width: auto;
+    margin: 0;
+    flex-wrap: nowrap;
+    padding: 0.12rem 0.42rem;
+    border-radius: 8px;
+    font-size: 0.64rem;
+    gap: 0.35rem;
+  }
+
+  .coach-bar-text {
+    flex: 1 1 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 1.2;
+  }
+
+  .coach-exec-btn {
+    padding: 0.12rem 0.42rem !important;
+    font-size: 0.62rem !important;
+    min-block-size: 22px !important;
+    flex-shrink: 0;
+  }
+
+  .hand-dock-status-bar {
+    gap: 0.2rem;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    justify-content: center;
+    scrollbar-width: none;
+  }
+
+  .hand-dock-status-bar .badge {
+    font-size: 0.58rem;
+    padding: 0.08rem 0.32rem;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .hand-dock-status-bar .btn {
+    min-block-size: 24px;
+    padding: 0.1rem 0.38rem;
+    font-size: 0.62rem;
+    flex-shrink: 0;
+  }
+
+  .hand-scroll {
+    min-height: 83px;
+    padding: 15px 6px 2px;
+    justify-content: flex-start;
+  }
+
+  .coach-card-badge {
+    width: 15px;
+    height: 15px;
+    font-size: 0.5rem;
+    top: -6px;
+    right: -3px;
+    z-index: 5;
+  }
+
+  .hand-cards-strip {
+    margin-inline: auto;
+  }
+
+  .hand-cards-strip > .playing-card {
+    width: 46px;
+    height: 66px;
+    padding: 2px 3px;
+    border-radius: 6px;
+  }
+
+  .hand-cards-strip > .playing-card .card-corner {
+    font-size: 0.72rem;
+  }
+
+  .hand-cards-strip > .playing-card .card-center-suit {
+    font-size: 1.2rem;
+  }
+
+  .hand-cards-strip > .playing-card + .playing-card {
+    margin-left: -16px;
+  }
+
+  .playing-card.selected {
+    transform: translateY(-10px) !important;
+  }
+
+  .hand-dock-play-bar {
+    gap: 0.3rem;
+    padding-bottom: 0 !important;
+  }
+
+  .hand-dock-play-bar .btn {
+    min-block-size: 28px;
+    padding: 0.16rem 0.55rem;
+    font-size: 0.7rem;
+  }
+
+  /* Buy banner */
+  .buy-banner {
+    bottom: calc(150px + env(safe-area-inset-bottom, 0px));
+    max-width: 420px;
+    padding: 0.4rem 0.6rem;
+    gap: 0.45rem;
+  }
+
+  .buy-banner .btn {
+    min-block-size: 32px;
+    padding: 0.22rem 0.52rem;
+    font-size: 0.72rem;
+  }
+
+  /* Turn splash */
+  .turn-splash-card {
+    padding: 0.6rem 1.15rem;
+    border-radius: 14px;
+  }
+
+  .turn-splash-title {
+    font-size: 1.15rem;
+  }
+
+  .turn-splash-sub {
+    font-size: 0.74rem;
+  }
+
+  /* Toast */
+  .toast-float {
+    top: calc(2.45rem + env(safe-area-inset-top, 0px));
+    font-size: 0.7rem;
+    padding: 0.28rem 0.7rem;
+  }
+
+  /* Modals & hand-end overlay */
+  dialog.modal-dialog {
+    max-height: 92dvh;
+    padding: 0.75rem;
+  }
+
+  .hand-end-panel {
+    max-height: 92dvh;
+    overflow-y: auto;
+    padding: 0.85rem !important;
+  }
+}

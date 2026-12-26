@@ -15,15 +15,19 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['assets/apple-touch-icon.png', 'assets/favicon-32x32.png', 'assets/card-back-royal.png', 'assets/card-back-crimson.svg'],
       manifest: {
+        id: '/',
         name: 'Ramino Pokerato',
         short_name: 'Ramino',
         description: 'Ramino Pokerato con 8 aperture di poker, regola Compro!, 300 bot adattivi e multiplayer online.',
         theme_color: '#071d15',
         background_color: '#071d15',
         display: 'standalone',
+        display_override: ['standalone'],
         orientation: 'any',
         lang: 'it',
+        scope: '/',
         start_url: '/',
+        categories: ['games'],
         icons: [
           {
             src: '/assets/pwa-192x192.png',
