@@ -1,0 +1,691 @@
+import { describe, expect, it } from 'vitest';
+import type { PlayingCard } from '@ramino/shared';
+import {
+  applyAction,
+  cardPoints,
+  countTotalCards,
+  createDeck,
+  createGame,
+  DEFAULT_RULES,
+  findBestHandPartition,
+  findPossibleOpenings,
+  formatCard,
+  getPlayerView,
+  handPoints,
+  normalizeRules,
+  RULES_PRESETS,
+  sortCardsByRank,
+  sortCardsBySuit,
+  suggestBestMove,
+  validateAttach,
+  validateOpeningGroups,
+  validateTableMeld
+} from './index.js';
+
+function c(id: string, rank: PlayingCard['rank'], suit: PlayingCard['suit'], deck: 0 | 1 = 0): PlayingCard {
+  return { id, deck, rank, suit, isJoker: false };
+}
+function j(id = 'joker-0'): PlayingCard {
+  return { id, deck: 0, rank: null, suit: null, isJoker: true };
+}
+
+describe('Cards & Deck', () => {
+  it('creates exactly 108 unique cards (2 decks + 4 jokers)', () => {
+    const deck = createDeck();
+    expect(deck).toHaveLength(108);
+    expect(new Set(deck.map((x) => x.id)).size).toBe(108);
+    expect(deck.filter((x) => x.isJoker)).toHaveLength(4);
+  });
+
+  it('scores jokers, aces, honors, and numerals accurately', () => {
+    expect(cardPoints(j(), DEFAULT_RULES)).toBe(25);
+    expect(cardPoints(c('a', 14, 'S'), DEFAULT_RULES, false)).toBe(11);
+    expect(cardPoints(c('a', 14, 'S'), DEFAULT_RULES, true)).toBe(1);
+    expect(cardPoints(c('k', 13, 'H'), DEFAULT_RULES)).toBe(10);
+    expect(cardPoints(c('q', 12, 'D'), DEFAULT_RULES)).toBe(10);
+    expect(cardPoints(c('j', 11, 'C'), DEFAULT_RULES)).toBe(10);
+    expect(cardPoints(c('7', 7, 'H'), DEFAULT_RULES)).toBe(7);
+    expect(handPoints([j(), c('a', 14, 'S'), c('k', 13, 'H'), c('4', 4, 'C')], DEFAULT_RULES)).toBe(50);
+  });
+
+  it('formats and sorts cards cleanly', () => {
+    expect(formatCard(j())).toBe('★');
+    expect(formatCard(c('c1', 14, 'H'))).toBe('A♥');
+    const mixed = [j(), c('a', 14, 'C'), c('2', 2, 'S'), c('k', 13, 'H')];
+    expect(sortCardsByRank(mixed).map((x) => x.id)).toEqual(['2', 'k', 'a', 'joker-0']);
+    expect(sortCardsBySuit(mixed).map((x) => x.id)).toEqual(['2', 'k', 'a', 'joker-0']);
+  });
+});
+
+describe('All 8 Poker Opening Contracts', () => {
+  it('Hand 1: PAIR requires honor by default, configurable to any pair', () => {
+    expect(validateOpeningGroups('PAIR', [[c('k1', 13, 'S'), c('k2', 13, 'H')]], DEFAULT_RULES)).not.toBeNull();
+    expect(validateOpeningGroups('PAIR', [[c('5a', 5, 'S'), c('5b', 5, 'H')]], DEFAULT_RULES)).toBeNull();
+    const relaxed = normalizeRules({ pairRequiresHonor: false });
+    expect(validateOpeningGroups('PAIR', [[c('5a', 5, 'S'), c('5b', 5, 'H')]], relaxed)).not.toBeNull();
+    expect(validateOpeningGroups('PAIR', [[c('a1', 14, 'S'), j()]], DEFAULT_RULES)).not.toBeNull();
+  });
+
+  it('Hand 2: TWO_PAIR requires two distinct ranks with at least one honor pair', () => {
+    expect(
+      validateOpeningGroups(
+        'TWO_PAIR',
+        [
+          [c('q1', 12, 'S'), c('q2', 12, 'D')],
+          [c('5a', 5, 'H'), c('5b', 5, 'C')]
+        ],
+        DEFAULT_RULES
+      )
+    ).not.toBeNull();
+
+    // Two low pairs rejected by default
+    expect(
+      validateOpeningGroups(
+        'TWO_PAIR',
+        [
+          [c('4a', 4, 'S'), c('4b', 4, 'D')],
+          [c('5a', 5, 'H'), c('5b', 5, 'C')]
+        ],
+        DEFAULT_RULES
+      )
+    ).toBeNull();
+
+    // Duplicate rank rejected
+    expect(
+      validateOpeningGroups(
+        'TWO_PAIR',
+        [
+          [c('q1', 12, 'S'), c('q2', 12, 'D')],
+          [c('q3', 12, 'H', 1), c('q4', 12, 'C', 1)]
+        ],
+        DEFAULT_RULES
+      )
+    ).toBeNull();
+  });
+
+  it('Hand 3: THREE_OF_A_KIND requires 3 distinct suits', () => {
+    expect(
+      validateOpeningGroups(
+        'THREE_OF_A_KIND',
+        [[c('7a', 7, 'S'), c('7b', 7, 'H'), c('7c', 7, 'D')]],
+        DEFAULT_RULES
+      )
+    ).not.toBeNull();
+
+    expect(
+      validateOpeningGroups(
+        'THREE_OF_A_KIND',
+        [[c('7a', 7, 'S'), c('7b', 7, 'S', 1), c('7c', 7, 'D')]],
+        DEFAULT_RULES
+      )
+    ).toBeNull();
+
+    expect(
+      validateOpeningGroups(
+        'THREE_OF_A_KIND',
+        [[c('7a', 7, 'S'), c('7b', 7, 'H'), j()]],
+        DEFAULT_RULES
+      )
+    ).not.toBeNull();
+  });
+
+  it('Hand 4: FULL_HOUSE accepts [tris, pair] or [pair, tris]', () => {
+    const tris = [c('9a', 9, 'S'), c('9b', 9, 'H'), c('9c', 9, 'D')];
+    const pair = [c('4a', 4, 'S'), c('4b', 4, 'C')];
+    expect(validateOpeningGroups('FULL_HOUSE', [tris, pair], DEFAULT_RULES)).not.toBeNull();
+    expect(validateOpeningGroups('FULL_HOUSE', [pair, tris], DEFAULT_RULES)).not.toBeNull();
+  });
+
+  it('Hand 5: STRAIGHT_5 handles mixed suits, Ace-low, Ace-high, forbids wrap K-A-2, and supports Scala 40 variant', () => {
+    // Mixed-suit 5 straight
+    expect(
+      validateOpeningGroups(
+        'STRAIGHT_5',
+        [[c('3', 3, 'S'), c('4', 4, 'H'), c('5', 5, 'D'), c('6', 6, 'C'), c('7', 7, 'S')]],
+        DEFAULT_RULES
+      )
+    ).not.toBeNull();
+
+    // Ace-low A-2-3-4-5
+    expect(
+      validateOpeningGroups(
+        'STRAIGHT_5',
+        [[c('a', 14, 'S'), c('2', 2, 'H'), c('3', 3, 'D'), c('4', 4, 'C'), c('5', 5, 'S')]],
+        DEFAULT_RULES
+      )
+    ).not.toBeNull();
+
+    // Ace-high 10-J-Q-K-A
+    expect(
+      validateOpeningGroups(
+        'STRAIGHT_5',
+        [[c('10', 10, 'S'), c('j', 11, 'H'), c('q', 12, 'D'), c('k', 13, 'C'), c('a', 14, 'S')]],
+        DEFAULT_RULES
+      )
+    ).not.toBeNull();
+
+    // Invalid wrap Q-K-A-2-3
+    expect(
+      validateOpeningGroups(
+        'STRAIGHT_5',
+        [[c('q', 12, 'S'), c('k', 13, 'H'), c('a', 14, 'D'), c('2', 2, 'C'), c('3', 3, 'S')]],
+        DEFAULT_RULES
+      )
+    ).toBeNull();
+
+    // Scala 40 variant (>= 40 pts from suited melds)
+    const scala40 = normalizeRules({ straight5Scala40Points: true });
+    expect(
+      validateOpeningGroups(
+        'STRAIGHT_5',
+        [
+          [c('k1', 13, 'S'), c('k2', 13, 'H'), c('k3', 13, 'D')],
+          [c('10h', 10, 'H'), c('jh', 11, 'H'), c('qh', 12, 'H')]
+        ],
+        scala40
+      )
+    ).not.toBeNull();
+  });
+
+  it('Hand 6: FOUR_OF_A_KIND requires 4 distinct suits (or 3 + joker)', () => {
+    expect(
+      validateOpeningGroups(
+        'FOUR_OF_A_KIND',
+        [[c('a1', 14, 'S'), c('a2', 14, 'H'), c('a3', 14, 'D'), c('a4', 14, 'C')]],
+        DEFAULT_RULES
+      )
+    ).not.toBeNull();
+    expect(
+      validateOpeningGroups(
+        'FOUR_OF_A_KIND',
+        [[c('a1', 14, 'S'), c('a2', 14, 'H'), c('a3', 14, 'D'), j()]],
+        DEFAULT_RULES
+      )
+    ).not.toBeNull();
+  });
+
+  it('Hand 7: STRAIGHT_FLUSH_5 requires same suit and forbids Joker by default', () => {
+    expect(
+      validateOpeningGroups(
+        'STRAIGHT_FLUSH_5',
+        [[c('5h', 5, 'H'), c('6h', 6, 'H'), c('7h', 7, 'H'), c('8h', 8, 'H'), c('9h', 9, 'H')]],
+        DEFAULT_RULES
+      )
+    ).not.toBeNull();
+
+    // Reject joker by default
+    expect(
+      validateOpeningGroups(
+        'STRAIGHT_FLUSH_5',
+        [[c('5h', 5, 'H'), c('6h', 6, 'H'), j(), c('8h', 8, 'H'), c('9h', 9, 'H')]],
+        DEFAULT_RULES
+      )
+    ).toBeNull();
+
+    // Allow joker if house rule enables it
+    const friendly = RULES_PRESETS.find((r) => r.id === 'famiglia-amichevole')!;
+    expect(
+      validateOpeningGroups(
+        'STRAIGHT_FLUSH_5',
+        [[c('5h', 5, 'H'), c('6h', 6, 'H'), j(), c('8h', 8, 'H'), c('9h', 9, 'H')]],
+        friendly
+      )
+    ).not.toBeNull();
+  });
+
+  it('finds possible openings and optimal partitions', () => {
+    const hand = [
+      c('a1', 14, 'S'),
+      c('a2', 14, 'H'),
+      c('5h', 5, 'H'),
+      c('6h', 6, 'H'),
+      c('7h', 7, 'H'),
+      c('9c', 9, 'C')
+    ];
+    expect(findPossibleOpenings(hand, 'PAIR', DEFAULT_RULES).length).toBeGreaterThan(0);
+    const part = findBestHandPartition(hand, DEFAULT_RULES);
+    expect(part.melds.length).toBe(1);
+    expect(part.deadwoodPoints).toBe(11 + 11 + 9);
+  });
+
+  it('validates free table melds and attachments', () => {
+    const run = validateTableMeld([c('4d', 4, 'D'), c('5d', 5, 'D'), c('6d', 6, 'D')], DEFAULT_RULES)!;
+    expect(run).not.toBeNull();
+    const extended = validateAttach(
+      { id: 'm1', ownerId: 'p0', kind: run.kind, cards: run.cards, handNumber: 1 },
+      [c('7d', 7, 'D')],
+      DEFAULT_RULES
+    );
+    expect(extended).toHaveLength(4);
+  });
+});
+
+describe('Game State Machine, BUY_WINDOW, Joker Swap, Scoring & Anti-Cheat', () => {
+  it('deals 13 cards per player, preserves 108 cards, and masks opponent hands in PlayerGameView', () => {
+    const g = createGame({
+      seed: 'test-seed-42',
+      players: [
+        { id: 'p0', name: 'Ale' },
+        { id: 'p1', name: 'Marco', isBot: true },
+        { id: 'p2', name: 'Giulia', isBot: true },
+        { id: 'p3', name: 'Luca', isBot: true }
+      ]
+    });
+    expect(countTotalCards(g)).toBe(108);
+    expect(g.players.every((p) => p.hand.length === 13)).toBe(true);
+    expect(g.discard).toHaveLength(1);
+    expect(g.stock).toHaveLength(108 - 52 - 1);
+
+    const view = getPlayerView(g, 'p0');
+    expect(view.viewerHand).toHaveLength(13);
+    // Strict anti-cheat check: no stock or opponent hands exposed
+    expect((view as unknown as Record<string, unknown>).stock).toBeUndefined();
+    for (const p of view.players) {
+      expect((p as unknown as Record<string, unknown>).hand).toBeUndefined();
+    }
+    const serialized = JSON.stringify(view);
+    const hiddenOpponentCard = g.players[1]!.hand[0]!.id;
+    expect(serialized.includes(hiddenOpponentCard)).toBe(false);
+  });
+
+  it('handles BUY_WINDOW priority (turn player priority + closest clockwise tie-break + penalty card)', () => {
+    let g = createGame({
+      seed: 'buy-test',
+      players: [
+        { id: 'p0', name: 'A' },
+        { id: 'p1', name: 'B' },
+        { id: 'p2', name: 'C' },
+        { id: 'p3', name: 'D' }
+      ]
+    });
+    // p1 starts (dealer is 0)
+    const r1 = applyAction(g, { type: 'DRAW_STOCK', playerId: 'p1' });
+    expect(r1.ok).toBe(true);
+    g = r1.state;
+    const discardId = g.players[1]!.hand[0]!.id;
+    const r2 = applyAction(g, { type: 'DISCARD', playerId: 'p1', cardId: discardId });
+    expect(r2.ok).toBe(true);
+    g = r2.state;
+
+    expect(g.phase).toBe('BUY_WINDOW');
+    expect(g.buyWindow?.nextTurnPlayerId).toBe('p2');
+    // p1 (discarder) and p2 (next turn) cannot use REQUEST_BUY
+    expect(applyAction(g, { type: 'REQUEST_BUY', playerId: 'p1' }).ok).toBe(false);
+    expect(applyAction(g, { type: 'REQUEST_BUY', playerId: 'p2' }).ok).toBe(false);
+
+    // Both p3 and p0 request buy -> p3 is closer clockwise after p2!
+    const beforeHandP3 = g.players[3]!.hand.length;
+    g = applyAction(g, { type: 'REQUEST_BUY', playerId: 'p0' }).state;
+    g = applyAction(g, { type: 'REQUEST_BUY', playerId: 'p3' }).state;
+    // Once all eligible buyers and turn player pass priority, BUY_WINDOW auto-resolves immediately!
+    const afterPass = applyAction(g, { type: 'PASS_DISCARD_PRIORITY', playerId: 'p2' });
+    expect(afterPass.ok).toBe(true);
+    g = afterPass.state;
+
+    expect(g.phase).toBe('DRAW');
+    expect(g.players[3]!.hand.length).toBe(beforeHandP3 + 2); // discarded card + 1 penalty card
+    expect(g.players[3]!.buysUsed).toBe(1);
+    expect(countTotalCards(g)).toBe(108);
+  });
+
+  it('gives turn player priority when claiming discard during BUY_WINDOW', () => {
+    let g = createGame({
+      seed: 'priority-test',
+      players: [
+        { id: 'p0', name: 'A' },
+        { id: 'p1', name: 'B' },
+        { id: 'p2', name: 'C' }
+      ]
+    });
+    g = applyAction(g, { type: 'DRAW_STOCK', playerId: 'p1' }).state;
+    g = applyAction(g, { type: 'DISCARD', playerId: 'p1', cardId: g.players[1]!.hand[0]!.id }).state;
+    g = applyAction(g, { type: 'REQUEST_BUY', playerId: 'p0' }).state;
+
+    // Next turn player p2 claims discard -> cancels buy request
+    g = applyAction(g, { type: 'CLAIM_DISCARD_AS_TURN_DRAW', playerId: 'p2' }).state;
+    expect(g.phase).toBe('PLAY');
+    expect(g.buyWindow).toBeNull();
+    expect(g.players[0]!.buysUsed).toBe(0);
+    expect(g.players[2]!.hand.length).toBe(14);
+    expect(countTotalCards(g)).toBe(108);
+  });
+
+  it('enforces joker swap mandatory reuse and turn undo', () => {
+    const g = createGame({
+      seed: 'swap-test',
+      players: [
+        { id: 'p0', name: 'A' },
+        { id: 'p1', name: 'B' }
+      ]
+    });
+    // Arrange deterministic opening meld containing a Joker on table
+    g.currentTurnIndex = 0;
+    g.phase = 'PLAY';
+    g.players[0]!.hasOpened = true;
+    g.tableMelds = [
+      {
+        id: 'm-1-1',
+        ownerId: 'p1',
+        kind: 'RUN',
+        handNumber: 1,
+        cards: [
+          { card: c('5h', 5, 'H'), asRank: 5, asSuit: 'H' },
+          { card: j('joker-0'), asRank: 6, asSuit: 'H' },
+          { card: c('7h', 7, 'H'), asRank: 7, asSuit: 'H' }
+        ]
+      }
+    ];
+    g.players[0]!.hand = [c('6h', 6, 'H'), c('8h', 8, 'H'), c('9c', 9, 'C')];
+    g.turnSnapshot = {
+      hand: g.players[0]!.hand.slice(),
+      hasOpened: true,
+      openedThisTurn: false,
+      tableMelds: g.tableMelds.map((m) => ({ ...m, cards: m.cards.slice() })),
+      discard: g.discard.slice(),
+      drewFromDiscard: false,
+      pendingJokers: []
+    };
+
+    const swapped = applyAction(g, {
+      type: 'REPLACE_JOKER',
+      playerId: 'p0',
+      meldId: 'm-1-1',
+      jokerCardId: 'joker-0',
+      replacementCardId: '6h'
+    });
+    expect(swapped.ok).toBe(true);
+    expect(swapped.state.pendingJokers).toContain('joker-0');
+
+    // Cannot discard while holding a pending swapped Joker
+    const badDiscard = applyAction(swapped.state, {
+      type: 'DISCARD',
+      playerId: 'p0',
+      cardId: '9c'
+    });
+    expect(badDiscard.ok).toBe(false);
+
+    // Undo restores cleanly
+    const undone = applyAction(swapped.state, { type: 'RESET_TURN', playerId: 'p0' });
+    expect(undone.ok).toBe(true);
+    expect(undone.state.pendingJokers).toHaveLength(0);
+    expect(undone.state.players[0]!.hand.some((x) => x.id === '6h')).toBe(true);
+  });
+
+  it('doubles opponent scores on closed-in-hand win (chiusura in mano) and applies +50 unopened penalty', () => {
+    const g = createGame({
+      seed: 'score-test',
+      players: [
+        { id: 'p0', name: 'A' },
+        { id: 'p1', name: 'B' }
+      ]
+    });
+    g.currentTurnIndex = 0;
+    g.phase = 'PLAY';
+    g.players[0]!.hand = [c('k1', 13, 'S'), c('k2', 13, 'H')];
+    g.players[1]!.hand = [c('10c', 10, 'C')];
+    g.players[1]!.hasOpened = false;
+
+    const res = applyAction(g, {
+      type: 'OPEN_HAND',
+      playerId: 'p0',
+      groups: [['k1', 'k2']]
+    });
+    expect(res.ok).toBe(true);
+    expect(res.state.phase).toBe('HAND_END');
+    expect(res.state.lastHandSummary?.closedInHand).toBe(true);
+    const p0Entry = res.state.lastHandSummary!.entries.find((e) => e.playerId === 'p0')!;
+    const p1Entry = res.state.lastHandSummary!.entries.find((e) => e.playerId === 'p1')!;
+    expect(p0Entry.deltaPoints).toBe(-10);
+    // p1 raw=10 + unopened 50 = 60, doubled for chiusura in mano = 120
+    expect(p1Entry.deltaPoints).toBe(120);
+  });
+
+  it('provides useful Tutor suggestions from masked view', () => {
+    const g = createGame({
+      seed: 'tutor-seed',
+      players: [
+        { id: 'p0', name: 'A' },
+        { id: 'p1', name: 'B', isBot: true }
+      ]
+    });
+    const view = getPlayerView(g, 'p1');
+    const hint = suggestBestMove(view);
+    expect(['DRAW_STOCK', 'DRAW_DISCARD']).toContain(hint.kind);
+    expect(hint.reasonIt.length).toBeGreaterThan(10);
+
+    // Tutor OPEN hint when holding a pair of Kings
+    const openView = {
+      ...view,
+      phase: 'PLAY' as const,
+      viewerHasOpened: false,
+      viewerHand: [c('k1', 13, 'S'), c('k2', 13, 'H'), c('4c', 4, 'C')]
+    };
+    expect(suggestBestMove(openView).kind).toBe('OPEN');
+
+    // Tutor MELD hint when already opened
+    const meldView = {
+      ...openView,
+      viewerHasOpened: true,
+      viewerHand: [c('7s', 7, 'S'), c('7h', 7, 'H'), c('7d', 7, 'D'), c('2c', 2, 'C')]
+    };
+    expect(suggestBestMove(meldView).kind).toBe('MELD');
+
+    // Tutor ATTACH hint when already opened with single matching card
+    const attView = {
+      ...openView,
+      viewerHasOpened: true,
+      viewerHand: [c('8h', 8, 'H'), c('2c', 2, 'C')],
+      tableMelds: [
+        {
+          id: 'm1',
+          ownerId: 'p0',
+          kind: 'RUN' as const,
+          handNumber: 1,
+          cards: [
+            { card: c('5h', 5, 'H'), asRank: 5, asSuit: 'H' as const },
+            { card: c('6h', 6, 'H'), asRank: 6, asSuit: 'H' as const },
+            { card: c('7h', 7, 'H'), asRank: 7, asSuit: 'H' as const }
+          ]
+        }
+      ]
+    };
+    expect(suggestBestMove(attView).kind).toBe('ATTACH');
+
+    // Tutor SWAP_JOKER hint
+    const swapView = {
+      ...openView,
+      viewerHasOpened: true,
+      viewerHand: [c('6h', 6, 'H'), c('2c', 2, 'C')],
+      tableMelds: [
+        {
+          id: 'm1',
+          ownerId: 'p0',
+          kind: 'RUN' as const,
+          handNumber: 1,
+          cards: [
+            { card: c('5h', 5, 'H'), asRank: 5, asSuit: 'H' as const },
+            { card: j('joker-0'), asRank: 6, asSuit: 'H' as const },
+            { card: c('7h', 7, 'H'), asRank: 7, asSuit: 'H' as const }
+          ]
+        }
+      ]
+    };
+    expect(suggestBestMove(swapView).kind).toBe('SWAP_JOKER');
+
+    // Tutor DISCARD hint when nothing to meld
+    const discView = {
+      ...openView,
+      viewerHasOpened: true,
+      viewerHand: [c('2c', 2, 'C'), c('9d', 9, 'D'), c('kh', 13, 'H')],
+      tableMelds: []
+    };
+    expect(suggestBestMove(discView).kind).toBe('DISCARD');
+
+    // Tutor BUY_WINDOW hints
+    const buyView = {
+      ...view,
+      phase: 'BUY_WINDOW' as const,
+      currentTurnPlayerId: 'p1',
+      viewerId: 'p1',
+      buyWindow: {
+        discarderId: 'p0',
+        card: j('joker-1'),
+        nextTurnPlayerId: 'p1',
+        buyRequests: [],
+        passedBuyers: [],
+        turnPlayerPassedPriority: false,
+        eligibleBuyers: ['p2']
+      }
+    };
+    expect(suggestBestMove(buyView).kind).toBe('DRAW_DISCARD');
+    const nonTurnBuy = {
+      ...buyView,
+      viewerId: 'p2',
+      currentTurnPlayerId: 'p1',
+      buyWindow: { ...buyView.buyWindow, eligibleBuyers: ['p2'] }
+    };
+    expect(suggestBestMove(nonTurnBuy).kind).toBe('BUY');
+    const nonTurnPass = {
+      ...nonTurnBuy,
+      buyWindow: { ...nonTurnBuy.buyWindow, card: c('2s', 2, 'S') },
+      viewerHand: [c('9h', 9, 'H'), c('kd', 13, 'D')]
+    };
+    expect(suggestBestMove(nonTurnPass).kind).toBe('PASS_BUY');
+  });
+
+  it('finds possible openings across all 8 poker contracts and handles stock reshuffle, melds, attachments & elimination', () => {
+    const richHand = [
+      c('a1', 14, 'S'), c('a2', 14, 'H'), c('a3', 14, 'D'), c('a4', 14, 'C'),
+      c('k1', 13, 'S'), c('k2', 13, 'H'),
+      c('5h', 5, 'H'), c('6h', 6, 'H'), c('7h', 7, 'H'), c('8h', 8, 'H'), c('9h', 9, 'H')
+    ];
+    expect(findPossibleOpenings(richHand, 'PAIR', DEFAULT_RULES).length).toBeGreaterThan(0);
+    expect(findPossibleOpenings(richHand, 'TWO_PAIR', DEFAULT_RULES).length).toBeGreaterThan(0);
+    expect(findPossibleOpenings(richHand, 'THREE_OF_A_KIND', DEFAULT_RULES).length).toBeGreaterThan(0);
+    expect(findPossibleOpenings(richHand, 'FULL_HOUSE', DEFAULT_RULES).length).toBeGreaterThan(0);
+    expect(findPossibleOpenings(richHand, 'STRAIGHT_5', DEFAULT_RULES).length).toBeGreaterThan(0);
+    expect(findPossibleOpenings(richHand, 'FOUR_OF_A_KIND', DEFAULT_RULES).length).toBeGreaterThan(0);
+    expect(findPossibleOpenings(richHand, 'STRAIGHT_FLUSH_5', DEFAULT_RULES).length).toBeGreaterThan(0);
+
+    // Full turn with OPEN_HAND -> PLAY_MELD -> ATTACH_CARDS -> DISCARD -> START_NEXT_HAND -> elimination
+    let g = createGame({
+      seed: 'full-flow',
+      players: [
+        { id: 'p0', name: 'A' },
+        { id: 'p1', name: 'B' }
+      ],
+      rules: { eliminationThreshold: 301, totalHands: 8, allowCloseWithoutDiscard: false }
+    });
+    g.currentTurnIndex = 0;
+    g.phase = 'PLAY';
+    g.players[0]!.hand = [
+      c('k1', 13, 'S'), c('k2', 13, 'H'),
+      c('7s', 7, 'S'), c('7h', 7, 'H'), c('7d', 7, 'D'),
+      c('7c', 7, 'C'), c('2d', 2, 'D')
+    ];
+    g.players[1]!.hand = [j('joker-0'), j('joker-1'), j('joker-2'), j('joker-3'), c('a1', 14, 'S'), c('a2', 14, 'H')];
+    g = applyAction(g, { type: 'OPEN_HAND', playerId: 'p0', groups: [['k1', 'k2']] }).state;
+    const mRes = applyAction(g, { type: 'PLAY_MELD', playerId: 'p0', cardIds: ['7s', '7h', '7d'] });
+    expect(mRes.ok).toBe(true);
+    g = mRes.state;
+    const setMeldId = g.tableMelds.find((m) => m.kind === 'SET')!.id;
+    const aRes = applyAction(g, { type: 'ATTACH_CARDS', playerId: 'p0', meldId: setMeldId, cardIds: ['7c'] });
+    expect(aRes.ok).toBe(true);
+    g = aRes.state;
+    // Empty stock to trigger reshuffle on next hand draw
+    g.discard = [c('3c', 3, 'C'), c('4c', 4, 'C'), c('5c', 5, 'C')];
+    g.stock = [];
+    const dRes = applyAction(g, { type: 'DISCARD', playerId: 'p0', cardId: '2d' });
+    expect(dRes.ok).toBe(true);
+    // p1 had 4 jokers + 2 aces (122 + 50 = 172) * 2 = 344 >= 301 -> eliminated -> MATCH_END!
+    expect(dRes.state.phase).toBe('MATCH_END');
+    expect(dRes.state.players[1]!.eliminated).toBe(true);
+    expect(dRes.state.winnerId).toBe('p0');
+
+    // Also test normal HAND_END -> START_NEXT_HAND -> stock reshuffle
+    let g2 = createGame({
+      seed: 'reshuffle-flow',
+      players: [{ id: 'p0', name: 'A' }, { id: 'p1', name: 'B' }]
+    });
+    g2.currentTurnIndex = 0;
+    g2.phase = 'PLAY';
+    g2.players[0]!.hand = [c('k1', 13, 'S'), c('k2', 13, 'H'), c('2d', 2, 'D')];
+    g2 = applyAction(g2, { type: 'OPEN_HAND', playerId: 'p0', groups: [['k1', 'k2']] }).state;
+    g2 = applyAction(g2, { type: 'DISCARD', playerId: 'p0', cardId: '2d' }).state;
+    expect(g2.phase).toBe('HAND_END');
+    g2 = applyAction(g2, { type: 'START_NEXT_HAND' }).state;
+    expect(g2.handNumber).toBe(2);
+    g2.stock = [];
+    g2.discard = [c('9s', 9, 'S'), c('10s', 10, 'S')];
+    const drStock = applyAction(g2, { type: 'DRAW_STOCK', playerId: g2.players[g2.currentTurnIndex]!.id });
+    expect(drStock.ok).toBe(true);
+    expect(drStock.state.events.some((e) => e.type === 'RESHUFFLE')).toBe(true);
+  });
+
+  it('handles PASS_BUY, DRAW_DISCARD, and rejects invalid/out-of-turn actions cleanly', () => {
+    let g = createGame({
+      seed: 'edge-cases',
+      players: [
+        { id: 'p0', name: 'A' },
+        { id: 'p1', name: 'B' },
+        { id: 'p2', name: 'C' }
+      ]
+    });
+    expect(applyAction(g, { type: 'DRAW_STOCK', playerId: 'p0' }).ok).toBe(false);
+    g = applyAction(g, { type: 'DRAW_DISCARD', playerId: 'p1' }).state;
+    // Cannot discard after drawing from discard before opening
+    expect(applyAction(g, { type: 'DISCARD', playerId: 'p1', cardId: g.players[1]!.hand[0]!.id }).ok).toBe(false);
+    // Undo restores DRAW phase
+    g = applyAction(g, { type: 'RESET_TURN', playerId: 'p1' }).state;
+    expect(g.phase).toBe('DRAW');
+
+    g = applyAction(g, { type: 'DRAW_STOCK', playerId: 'p1' }).state;
+    g = applyAction(g, { type: 'DISCARD', playerId: 'p1', cardId: g.players[1]!.hand[0]!.id }).state;
+    expect(g.phase).toBe('BUY_WINDOW');
+    expect(applyAction(g, { type: 'PASS_BUY', playerId: 'p0' }).ok).toBe(true);
+    g = applyAction(g, { type: 'PASS_BUY', playerId: 'p0' }).state;
+    g = applyAction(g, { type: 'PASS_DISCARD_PRIORITY', playerId: 'p2' }).state;
+    expect(g.phase).toBe('DRAW');
+
+    // Extra coverage: DRAW_DISCARD hint, CLOSE_WITHOUT_DISCARD, HAND_CLOSE opening, Scala 40 finder
+    const scala40 = normalizeRules({ straight5Scala40Points: true });
+    const s40Hand = [
+      c('k1', 13, 'S'), c('k2', 13, 'H'), c('k3', 13, 'D'),
+      c('10h', 10, 'H'), c('jh', 11, 'H'), c('qh', 12, 'H'),
+      c('a1', 14, 'C'), c('2c', 2, 'C'), c('3c', 3, 'C')
+    ];
+    expect(findPossibleOpenings(s40Hand, 'STRAIGHT_5', scala40).length).toBeGreaterThan(0);
+    expect(
+      findPossibleOpenings(
+        [c('7s', 7, 'S'), c('7h', 7, 'H'), c('7d', 7, 'D'), c('2c', 2, 'C')],
+        'HAND_CLOSE',
+        DEFAULT_RULES
+      ).length
+    ).toBeGreaterThan(0);
+
+    // Tutor DRAW_DISCARD when discard is a Joker, and idle PASS_BUY when not viewer turn
+    const gT = createGame({ seed: 't2', players: [{ id: 'p0', name: 'A' }, { id: 'p1', name: 'B' }] });
+    const vT = getPlayerView(gT, 'p1');
+    expect(suggestBestMove({ ...vT, discardTop: j('joker-2') }).kind).toBe('DRAW_DISCARD');
+    expect(suggestBestMove({ ...vT, viewerId: 'p0' }).kind).toBe('PASS_BUY');
+    expect(suggestBestMove({ ...vT, viewerHand: [c('3d', 3, 'D'), c('9c', 9, 'C')], phase: 'BUY_WINDOW', currentTurnPlayerId: 'p1', buyWindow: { discarderId: 'p0', card: c('2s', 2, 'S'), nextTurnPlayerId: 'p1', buyRequests: [], passedBuyers: [], turnPlayerPassedPriority: false, eligibleBuyers: [] } }).kind).toBe('DRAW_STOCK');
+
+    // CLOSE_WITHOUT_DISCARD & stalemate on 2 reshuffles
+    const gC = createGame({ seed: 'close-wd', players: [{ id: 'p0', name: 'A' }, { id: 'p1', name: 'B' }] });
+    gC.currentTurnIndex = 0;
+    gC.phase = 'PLAY';
+    gC.players[0]!.hasOpened = true;
+    gC.players[0]!.hand = [];
+    const cRes = applyAction(gC, { type: 'CLOSE_WITHOUT_DISCARD', playerId: 'p0' });
+    expect(cRes.ok).toBe(true);
+    expect(cRes.state.phase).toBe('HAND_END');
+
+    const gS = createGame({ seed: 'stale-2r', players: [{ id: 'p0', name: 'A' }, { id: 'p1', name: 'B' }] });
+    gS.stock = [];
+    gS.discard = [c('4d', 4, 'D'), c('5d', 5, 'D')];
+    gS.reshuffles = 2;
+    const sRes = applyAction(gS, { type: 'DRAW_STOCK', playerId: gS.players[gS.currentTurnIndex]!.id });
+    expect(sRes.ok).toBe(true);
+    expect(sRes.state.lastHandSummary?.stalemate).toBe(true);
+  });
+});
