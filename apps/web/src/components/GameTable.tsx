@@ -5,13 +5,11 @@ import {
   Lightbulb,
   RotateCcw,
   ShoppingCart,
-  Trophy,
   Volume2,
   VolumeX
 } from 'lucide-react';
 import {
   CONTRACT_LABELS,
-  QUICK_EMOTES,
   UI_STRINGS,
   type PlayingCard,
   type TableMeld
@@ -23,7 +21,6 @@ import {
   findPossibleJokerSwaps,
   findPossibleOpenings,
   formatCard,
-  handPoints,
   getPlayerView,
   suggestBestMove,
   validateAttach,
@@ -143,7 +140,7 @@ function OpponentSeat({
               <span className={`badge ${opp.hasOpened ? 'badge-emerald' : 'badge-muted'}`} style={{ fontSize: '0.52rem', padding: '0.06rem 0.26rem' }}>
                 {opp.hasOpened ? openedLabel : closedLabel}
               </span>
-              <span><ShoppingCart size={9} style={{ verticalAlign: 'middle' }} />{opp.buysUsed}/{opp.maxBuys}</span>
+              <span className="seat-buys"><ShoppingCart size={9} style={{ verticalAlign: 'middle' }} />{opp.buysUsed}/{opp.maxBuys}</span>
               <strong style={{ color: '#fbbf24' }}>{opp.totalScore}pt</strong>
             </div>
           </div>
@@ -164,7 +161,6 @@ export function GameTable() {
   const finger = useRef<{ id: string; x: number; y: number; scroll?: number; preview?: HTMLElement } | null>(null);
   const suppressClick = useRef<string | null>(null);
   useEffect(() => () => { finger.current?.preview?.remove(); }, []);
-  const [emoteOpen, setEmoteOpen] = useState(false);
   const [hesitationSec, setHesitationSec] = useState(0);
   const [coachDismissedKey, setCoachDismissedKey] = useState<string | null>(null);
   const [showTurnSplash, setShowTurnSplash] = useState(false);
@@ -367,12 +363,9 @@ export function GameTable() {
 
   const t = UI_STRINGS[st.locale];
   const contractMeta = CONTRACT_LABELS[view.contract];
-  const viewerPublic = view.players.find((p) => p.id === view.viewerId)!;
   const coachCardSet = new Set(liveSuggestion?.cardIds ?? (preTurnTip?.readyToOpen ? preTurnTip.cardIds : []));
-  const myDeadwood = handPoints(view.viewerHand, view.rules);
   const mustDrawNow = isMyTurn && (view.phase === 'DRAW' || canClaimPriority);
   const inPlayStep = isMyTurn && view.phase === 'PLAY';
-  const currentTurnName = view.players.find((p) => p.id === view.currentTurnPlayerId)?.name.split(' ')[0] ?? '';
 
   const dragIds = (id: string) => st.selectedIds.includes(id)
     ? st.selectedIds : st.groups.find(group => group.includes(id)) ?? [id];
@@ -503,82 +496,53 @@ export function GameTable() {
 
   return (
     <div className="table-shell felt-surface">
-      {/* Compact Top Bar */}
-      <header className="table-topbar">
-        <button
-          type="button"
-          className="btn btn-ghost btn-icon"
-          aria-label="Torna alla lobby"
-          onClick={() => st.quitToLobby()}
-        >
-          <ArrowLeft size={18} />
-        </button>
-
-        <div className="contract-banner">
-          <div className="contract-title">
-            {`Mano ${view.handNumber}/${view.totalHands} • ${st.locale === 'it' ? contractMeta.it : contractMeta.en}`}
-          </div>
-          <div className="hand-dots" aria-label={`Progresso mani ${view.handNumber} su ${view.totalHands}`}>
-            {Array.from({ length: view.totalHands }).map((_, i) => (
-              <span
-                key={i}
-                className={`hand-dot ${i + 1 < view.handNumber ? 'done' : i + 1 === view.handNumber ? 'current' : ''}`}
-              />
-            ))}
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', gap: '0.25rem', alignItems: 'center' }}>
-          <button className="btn coach-switch" aria-label="Coach automatico"
-            aria-pressed={st.autoCoachEnabled && !st.rankedMode} disabled={st.rankedMode}
-            onClick={() => {
-              st.dismissTutorHint();
-              st.setPref('autoCoachEnabled', !st.autoCoachEnabled);
-            }}>Coach {st.autoCoachEnabled && !st.rankedMode ? 'ON' : 'OFF'}</button>
+      {/* Minimal Floating Table HUD (no bar) */}
+      <header className="table-hud">
+        <div className="hud-left">
           <button
             type="button"
-            className="btn btn-ghost pace-btn"
-            style={{ padding: '0.2rem 0.45rem', fontSize: '0.68rem', minBlockSize: 30 }}
-            aria-label="Velocità di gioco"
-            onClick={() => {
-              const order = ['REALISTIC', 'RELAXED', 'FAST'] as const;
-              const next = order[(order.indexOf(st.gamePace) + 1) % order.length]!;
-              st.setPref('gamePace', next);
-              st.setToast(
-                next === 'REALISTIC'
-                  ? 'Ritmo intelligente: 7–10s turni rapidi, 12–15s ragionati'
-                  : next === 'RELAXED'
-                    ? 'Ritmo: Medio (5–9s)'
-                    : 'Ritmo: Rapido (2–4s)'
-              );
-            }}
+            className="hud-back-btn"
+            aria-label="Torna alla lobby"
+            onClick={() => st.quitToLobby()}
           >
-            {st.gamePace === 'REALISTIC' ? '🧠 Reale (7–15s)' : st.gamePace === 'RELAXED' ? '⚖️ Medio' : '⚡ Rapido'}
+            <ArrowLeft size={15} />
           </button>
           <button
             type="button"
-            className="btn btn-ghost btn-icon"
-            aria-label="Suggerimento Tutor"
-            disabled={st.rankedMode}
-            onClick={() => (st.tutorHint ? st.dismissTutorHint() : st.requestTutorHint())}
-          >
-            <Lightbulb size={18} color={liveSuggestion ? '#38bdf8' : undefined} />
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost btn-icon"
-            aria-label="Tabellone punteggi"
+            className="hud-hand-label"
+            aria-label={`Mano ${view.handNumber}/${view.totalHands} ${st.locale === 'it' ? contractMeta.it : contractMeta.en} — Tabellone punteggi`}
             onClick={() => scoreDialogRef.current?.showModal()}
           >
-            <Trophy size={18} color="#fbbf24" />
+            {`Mano ${view.handNumber}/${view.totalHands} · ${st.locale === 'it' ? contractMeta.it : contractMeta.en}`}
+          </button>
+        </div>
+
+        <div className="hud-right">
+          <button
+            type="button"
+            className="hud-stemma"
+            aria-label="Coach automatico"
+            aria-pressed={st.autoCoachEnabled && !st.rankedMode}
+            disabled={st.rankedMode}
+            onClick={() => {
+              const next = !st.autoCoachEnabled;
+              st.dismissTutorHint();
+              st.setPref('autoCoachEnabled', next);
+              st.setToast(next ? 'Coach attivo' : 'Coach spento');
+            }}
+          >
+            <Lightbulb size={16} />
+            <span className="stemma-dot" aria-hidden="true" />
           </button>
           <button
             type="button"
-            className="btn btn-ghost btn-icon"
+            className="hud-stemma"
             aria-label={st.soundOn ? 'Disattiva audio' : 'Attiva audio'}
+            aria-pressed={st.soundOn}
             onClick={() => st.setPref('soundOn', !st.soundOn)}
           >
-            {st.soundOn ? <Volume2 size={18} /> : <VolumeX size={18} />}
+            {st.soundOn ? <Volume2 size={16} /> : <VolumeX size={16} />}
+            <span className="stemma-dot" aria-hidden="true" />
           </button>
         </div>
       </header>
@@ -638,11 +602,6 @@ export function GameTable() {
                     {t.openingRequired} {t.hand} {view.handNumber}:{' '}
                     <strong>{st.locale === 'it' ? contractMeta.descIt : contractMeta.descEn}</strong>
                   </div>
-                  <p className="melds-empty-sub">
-                    {st.locale === 'it'
-                      ? 'Le carte calate dai giocatori appariranno qui in grande al centro del tavolo.'
-                      : 'Opened melds will appear large and centered here on the felt.'}
-                  </p>
                 </div>
               ) : (
                 view.tableMelds.map((m) => {
@@ -774,120 +733,44 @@ export function GameTable() {
         </div>
       )}
 
-      {/* Player Hand Dock (Glows Gold when it's YOUR turn!) */}
+      {/* Compact Player Hand Dock */}
       <footer className={`hand-dock ${isMyTurn ? 'my-turn-active' : 'not-my-turn'}`}>
-        {/* Turn Header + 3-Step Visual Guide + Friendly Coach Bar */}
-        <div className="hand-dock-top-row">
-          <div className="turn-guide-row">
-            {(isMyTurn || canBuyNow) && !st.botActivity && (
-              <TurnClock key={view.handNumber + ':' + view.phase}
-                ms={canBuyNow ? view.rules.buyWindowMs : view.rules.turnTimeoutSec * 1000} />
-            )}
-            <span className={`turn-pill ${isMyTurn ? 'mine' : 'waiting'}`}>
-              {isMyTurn ? `🟢 ${t.yourTurn}` : `⏳ ${t.waitingTurn} ${currentTurnName}…`}
-            </span>
-
-            {isMyTurn && (
-              <div className="step-tracker" aria-label="Fasi del turno">
-                <span className={`step-chip ${mustDrawNow ? 'now' : 'done'}`}>① Pesca</span>
-                <span className={`step-chip ${inPlayStep && !lockedAfterOpen && (possibleOpenings.length > 0 || possibleAttachments.length > 0) ? 'now' : lockedAfterOpen ? 'done' : inPlayStep ? 'opt' : ''}`}>
-                  {lockedAfterOpen ? '② Aperto ✓ (altre giocate dal 2° giro)' : '② Apri/Cala'}
-                </span>
-                <span className={`step-chip ${inPlayStep ? 'now' : ''}`}>③ Scarta 1</span>
-              </div>
-            )}
-          </div>
-
-          {/* Always-On Friendly Coach Bar */}
-          {!st.rankedMode && (st.tutorHint || proactiveCoach || (st.autoCoachEnabled && (liveSuggestion || preTurnTip))) && (
-            <div className={`coach-bar ${proactiveCoach?.urgency === 'critical' ? 'coach-critical' : isMyTurn ? 'coach-active' : ''}`} role="status">
-              <div className="coach-bar-text">
-                {isMyTurn && liveSuggestion ? (
-                  <>
-                    <strong>🧭 Coach:</strong>{' '}
-                    {proactiveCoach && !st.tutorHint ? (
-                      <span>{proactiveCoach.headlineIt} — <em>{liveSuggestion.titleIt}</em></span>
-                    ) : (
-                      <span>{liveSuggestion.titleIt} ({liveSuggestion.reasonIt})</span>
-                    )}
-                  </>
-                ) : st.tutorHint ? (
-                  <><strong>💡 {st.tutorHint.titleIt}:</strong> {st.tutorHint.reasonIt}</>
-                ) : (
-                  <><strong>🧭 Coach:</strong> {preTurnTip?.statusIt}</>
-                )}
-              </div>
-              {isMyTurn && liveSuggestion && liveSuggestion.kind !== 'PASS_BUY' && (
-                <button
-                  type="button"
-                  className="btn btn-gold coach-exec-btn"
-                  onClick={() => st.applyTutorSuggestion(liveSuggestion)}
-                >
-                  {liveSuggestion.kind === 'OPEN'
-                    ? 'Apri ✨'
-                    : liveSuggestion.kind === 'DRAW_STOCK'
-                      ? 'Pesca ✨'
-                      : liveSuggestion.kind === 'DRAW_DISCARD'
-                        ? `Prendi ${t.drawDiscard} ✨`
-                        : liveSuggestion.kind === 'DISCARD'
-                          ? 'Scarta consigliata ✨'
-                          : 'Fallo per me ✨'}
-                </button>
+        {/* Friendly Coach Bar (ONLY when Coach is ON) */}
+        {!st.rankedMode && st.autoCoachEnabled && (st.tutorHint || proactiveCoach || liveSuggestion || preTurnTip) && (
+          <div className={`coach-bar ${proactiveCoach?.urgency === 'critical' ? 'coach-critical' : isMyTurn ? 'coach-active' : ''}`} role="status">
+            <div className="coach-bar-text">
+              {isMyTurn && liveSuggestion ? (
+                <>
+                  <strong>🧭 Coach:</strong>{' '}
+                  {proactiveCoach && !st.tutorHint ? (
+                    <span>{proactiveCoach.headlineIt} — <em>{liveSuggestion.titleIt}</em></span>
+                  ) : (
+                    <span>{liveSuggestion.titleIt} ({liveSuggestion.reasonIt})</span>
+                  )}
+                </>
+              ) : st.tutorHint ? (
+                <><strong>💡 {st.tutorHint.titleIt}:</strong> {st.tutorHint.reasonIt}</>
+              ) : (
+                <><strong>🧭 Coach:</strong> {preTurnTip?.statusIt}</>
               )}
             </div>
-          )}
-        </div>
-
-        {/* Quick Status + Sort Row */}
-        <div className="action-bar hand-dock-status-bar">
-          <span className={`badge ${viewerPublic.hasOpened ? 'badge-emerald' : 'badge-muted'}`}>
-            {viewerPublic.hasOpened ? `${t.opened} ✓` : t.closed}
-          </span>
-          <span className="badge badge-gold">
-            Totale: {viewerPublic.totalScore} pt • Mano: {myDeadwood} pt
-          </span>
-          <span className="badge badge-muted">
-            {t.buysLabel}: {viewerPublic.buysUsed}/{viewerPublic.maxBuys}
-          </span>
-          <button type="button" className="btn group-action" disabled={st.selectedIds.length < 2}
-            onClick={st.groupSelection}>Raggruppa</button>
-          {canSeparate && <button type="button" className="btn btn-ghost" onClick={st.ungroup}>Separa</button>}
-          <button type="button" className="btn btn-ghost" onClick={() => st.sortHand('suit')}>
-            <ArrowUpDown size={13} /> Seme <span className="kbd-hint">S</span>
-          </button>
-          <button type="button" className="btn btn-ghost" onClick={() => st.sortHand('rank')}>
-            Valore
-          </button>
-          {view.canUndoTurn && (
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={() => st.dispatchGameAction({ type: 'RESET_TURN', playerId: view.viewerId })}
-            >
-              <RotateCcw size={13} /> Annulla <span className="kbd-hint">Z</span>
-            </button>
-          )}
-          <button type="button" className="btn btn-ghost" onClick={() => setEmoteOpen((o) => !o)} aria-label="Reazioni rapide">
-            😀
-          </button>
-        </div>
-
-        {emoteOpen && (
-          <div style={{ display: 'flex', justifyContent: 'center', gap: '0.4rem' }}>
-            {QUICK_EMOTES.map((em) => (
+            {isMyTurn && liveSuggestion && liveSuggestion.kind !== 'PASS_BUY' && (
               <button
-                key={em}
                 type="button"
-                className="btn btn-ghost"
-                style={{ fontSize: '1.1rem', padding: '0.2rem 0.55rem' }}
-                onClick={() => {
-                  st.sendOnlineEmote(em);
-                  setEmoteOpen(false);
-                }}
+                className="btn btn-gold coach-exec-btn"
+                onClick={() => st.applyTutorSuggestion(liveSuggestion)}
               >
-                {em}
+                {liveSuggestion.kind === 'OPEN'
+                  ? 'Apri ✨'
+                  : liveSuggestion.kind === 'DRAW_STOCK'
+                    ? 'Pesca ✨'
+                    : liveSuggestion.kind === 'DRAW_DISCARD'
+                      ? `Prendi ${t.drawDiscard} ✨`
+                      : liveSuggestion.kind === 'DISCARD'
+                        ? 'Scarta consigliata ✨'
+                        : 'Fallo per me ✨'}
               </button>
-            ))}
+            )}
           </div>
         )}
 
@@ -964,67 +847,98 @@ export function GameTable() {
           </div>
         </div>
 
-        {/* Direct Action Buttons */}
-        <div className="action-bar hand-dock-play-bar" style={{ paddingBottom: '0.15rem' }}>
-          {mustDrawNow ? (
-            <>
+        {/* Compact Footer: Sort (Seme / Valore) + 2 Main Action Buttons */}
+        <div className="hand-dock-footer">
+          <div className="hand-sort-cluster">
+            <button type="button" className="btn btn-ghost sort-pill" onClick={() => st.sortHand('suit')}>
+              <ArrowUpDown size={12} /> Seme
+            </button>
+            <button type="button" className="btn btn-ghost sort-pill" onClick={() => st.sortHand('rank')}>
+              Valore
+            </button>
+            {st.selectedIds.length >= 2 && (
+              <button type="button" className="btn group-action sort-pill" onClick={st.groupSelection}>
+                Raggruppa
+              </button>
+            )}
+            {canSeparate && (
+              <button type="button" className="btn btn-ghost sort-pill" onClick={st.ungroup}>
+                Separa
+              </button>
+            )}
+            {view.canUndoTurn && (
+              <button
+                type="button"
+                className="btn btn-ghost sort-pill"
+                onClick={() => st.dispatchGameAction({ type: 'RESET_TURN', playerId: view.viewerId })}
+              >
+                <RotateCcw size={12} /> Annulla
+              </button>
+            )}
+          </div>
+
+          <div className="action-bar hand-dock-play-bar">
+            {(isMyTurn || canBuyNow) && !st.botActivity && (
+              <TurnClock
+                key={`${view.handNumber}:${view.phase}`}
+                ms={canBuyNow ? view.rules.buyWindowMs : view.rules.turnTimeoutSec * 1000}
+              />
+            )}
+            {view.phase === 'HAND_END' && !st.isOnlineMatch ? (
               <button
                 type="button"
                 className="btn btn-gold"
-                onClick={() => st.dispatchGameAction({ type: 'DRAW_STOCK', playerId: view.viewerId })}
+                onClick={() => st.dispatchGameAction({ type: 'START_NEXT_HAND' })}
               >
-                Pesca dal {t.drawStock} <span className="kbd-hint">P</span>
+                Prossima Mano ({view.handNumber + 1}/{view.totalHands}) →
               </button>
-              {view.discardTop && (
+            ) : mustDrawNow ? (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-gold"
+                  onClick={() => st.dispatchGameAction({ type: 'DRAW_STOCK', playerId: view.viewerId })}
+                >
+                  Pesca {t.drawStock}
+                </button>
                 <button
                   type="button"
                   className="btn btn-primary"
+                  disabled={!view.discardTop}
                   onClick={() => st.dispatchGameAction({ type: 'DRAW_DISCARD', playerId: view.viewerId })}
                 >
-                  Prendi {formatCard(view.discardTop)} dagli {t.drawDiscard}
+                  {view.discardTop ? `Prendi ${formatCard(view.discardTop)}` : t.drawDiscard}
                 </button>
-              )}
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                className={possibleOpenings.length > 0 && !view.viewerHasOpened ? 'btn btn-gold' : 'btn btn-primary'}
-                disabled={!inPlayStep || lockedAfterOpen}
-                onClick={() => playCards(st.selectedIds)}
-              >
-                {lockedAfterOpen
-                  ? 'Aperto ✓ (cala dal 2° giro)'
-                  : !view.viewerHasOpened
-                    ? possibleOpenings.length > 0
-                      ? `${t.openCta} ✨`
-                      : t.openCta
-                    : st.selectedIds.length >= 3
-                      ? t.meldCta
-                      : t.attachCta}
-                <span className="kbd-hint">↵</span>
-              </button>
-
-              <button
-                type="button"
-                className="btn btn-danger"
-                disabled={!inPlayStep || st.selectedIds.length !== 1}
-                onClick={handleDiscard}
-              >
-                {selectedSingleCard ? `Scarta ${formatCard(selectedSingleCard)}` : 'Scarta'}
-              </button>
-            </>
-          )}
-
-          {view.phase === 'HAND_END' && !st.isOnlineMatch && (
-            <button
-              type="button"
-              className="btn btn-gold"
-              onClick={() => st.dispatchGameAction({ type: 'START_NEXT_HAND' })}
-            >
-              Prossima Mano ({view.handNumber + 1}/{view.totalHands}) →
-            </button>
-          )}
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className={possibleOpenings.length > 0 && !view.viewerHasOpened ? 'btn btn-gold' : 'btn btn-primary'}
+                  disabled={!inPlayStep || lockedAfterOpen}
+                  onClick={() => playCards(st.selectedIds)}
+                >
+                  {lockedAfterOpen
+                    ? 'Aperto ✓'
+                    : !view.viewerHasOpened
+                      ? possibleOpenings.length > 0
+                        ? `${t.openCta} ✨`
+                        : t.openCta
+                      : st.selectedIds.length >= 3
+                        ? t.meldCta
+                        : t.attachCta}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  disabled={!inPlayStep || st.selectedIds.length !== 1}
+                  onClick={handleDiscard}
+                >
+                  {selectedSingleCard ? `Scarta ${formatCard(selectedSingleCard)}` : 'Scarta'}
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </footer>
 

@@ -365,7 +365,7 @@ export const useGameStore = create<AppState>()(
       groups: [],
       selectedIds: [],
       tutorEnabled: true,
-      autoCoachEnabled: true,
+      autoCoachEnabled: false,
       gamePace: 'REALISTIC',
       tutorHint: null,
       rankedMode: false,
@@ -491,12 +491,7 @@ export const useGameStore = create<AppState>()(
           screen: 'TABLE',
           buySecondsLeft: 0,
           botActivity: null,
-          lastTableAction: {
-            playerId: 'system',
-            playerName: 'Tavolo',
-            summary: 'Carte distribuite: guarda bene la tua mano!',
-            timestamp: Date.now()
-          }
+          lastTableAction: null
         });
         playTone('card', st.soundOn);
         get().stepBotsIfNeeded();
@@ -666,12 +661,7 @@ export const useGameStore = create<AppState>()(
           nextInvalidAttempts = 0;
           nextTurnStartedAt = Date.now();
           handIntroPending = true;
-          nextLastAction = {
-            playerId: 'system',
-            playerName: 'Tavolo',
-            summary: `Mano ${nextGame.handNumber} distribuita: guarda bene la tua mano!`,
-            timestamp: Date.now()
-          };
+          nextLastAction = null;
         } else if (
           nextGame.players[nextGame.currentTurnIndex]?.id === 'human' &&
           game.players[game.currentTurnIndex]?.id !== 'human'
@@ -1254,6 +1244,14 @@ export const useGameStore = create<AppState>()(
     }),
     {
       name: 'ramino-pokerato-store-v1',
+      version: 1,
+      migrate: (persistedState: unknown, version: number) => {
+        const s = (persistedState ?? {}) as Record<string, unknown>;
+        if (version < 1) {
+          return { ...s, autoCoachEnabled: false };
+        }
+        return s;
+      },
       onRehydrateStorage: () => (state) => {
         if (!state) return;
         state.customRules = normalizeRules(state.customRules);

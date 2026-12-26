@@ -43,7 +43,7 @@ struct Board: Decodable {
 
 struct Table: View {
     @StateObject private var match = Match()
-    @AppStorage("coach") private var coach = true
+    @AppStorage("coach") private var coach = false
     @AppStorage("rank") private var rank = false
     @State private var selected = Set<String>()
     @State private var loading = true

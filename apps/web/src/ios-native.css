@@ -198,7 +198,7 @@ html.is-table #root {
   .table-shell .oval-center {padding:44px 155px 1px}
   .oval-center .melds-empty-sub {font-size:11px}
   .oval-seat .seat-name {font-size:12px}
-  .table-shell .buy-banner {bottom:calc(176px + env(safe-area-inset-bottom))}
+  .table-shell .buy-banner {bottom:calc(124px + env(safe-area-inset-bottom))}
   .kbd-hint {display:none}
 }
 @media (orientation:landscape) and (max-height:365px) {
@@ -213,7 +213,6 @@ html.is-table #root {
   .table-shell .oval-center .oval-board-grid {min-height:0}
   .table-shell .hand-dock .hand-scroll {overflow-y:hidden}
   .table-shell .hand-dock-status-bar,.hand-dock-play-bar {justify-content:safe center}
-  .table-shell .hand-dock .hand-dock-play-bar:has(button:disabled:first-child + button:disabled) {display:none}
 }
 @media (orientation:landscape) and (max-height:500px) and (max-width:740px) {
   .table-shell .oval-center {padding-inline:122px}

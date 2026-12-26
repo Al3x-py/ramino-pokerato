@@ -40,17 +40,15 @@ test('full Ramino Pokerato flow and screenshots', async ({ page }, testInfo) => 
   await expect(page.getByText(/Mano 1\/8/i)).toBeVisible();
 
   const coach = page.getByRole('button', { name: 'Coach automatico' });
-  await coach.click();
   await expect(coach).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('.coach-bar, .coach-card-badge')).toHaveCount(0);
   await coach.click();
+  await expect(coach).toHaveAttribute('aria-pressed', 'true');
+  await coach.click();
+  await expect(coach).toHaveAttribute('aria-pressed', 'false');
 
   // Wait briefly for first bot turns if human is not dealer+1
   await page.waitForTimeout(1600);
-
-  // Trigger Tutor hint
-  await page.getByRole('button', { name: /Suggerimento Tutor/i }).click();
-  await page.waitForTimeout(300);
 
   await page.screenshot({ path: join(SHOTS_DIR, `${prefix}-table.png`), fullPage: false });
 

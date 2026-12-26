@@ -107,7 +107,6 @@ export function App() {
     return (
       <>
         <GameTable />
-        <IosHints screen={st.screen} />
         {st.toast && <div className="toast-float" role="status" aria-live="polite">{st.toast}</div>}
       </>
     );
