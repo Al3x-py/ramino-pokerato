@@ -100,6 +100,10 @@ export function profile(user: User) {
 export function hash(value:string) { return createHash('sha256').update(value).digest('hex'); }
 type Participant = { id:string; userId?:string; tableId?:string };
 
+export function validTursoUrl(url: string) {
+  return /^libsql:\/\/(?:[a-z0-9-]+\.)+turso\.io$/i.test(url);
+}
+
 export class Accounts {
   db: InstanceType<typeof DatabaseSync>;
   private key = process.env.SESSION_SECRET || randomBytes(32).toString('hex');
@@ -112,7 +116,7 @@ export class Accounts {
     const url = env.TURSO_DATABASE_URL?.trim();
     const authToken = env.TURSO_AUTH_TOKEN?.trim();
     if (!url && !authToken) return new Accounts();
-    if (!url || !/^libsql:\/\/[a-z0-9-]+\.turso\.io$/.test(url) || !authToken ||
+    if (!url || !validTursoUrl(url) || !authToken ||
         (process.env.SESSION_SECRET?.length ?? 0) < 32 || env.RAMINO_DB_PATH) {
       throw new Error('Verifica TURSO_DATABASE_URL, TURSO_AUTH_TOKEN e SESSION_SECRET. Rimuovi RAMINO_DB_PATH.');
     }

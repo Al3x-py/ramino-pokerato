@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { createGame } from '@ramino/engine';
 import { CASINO_TABLES, FREE_BONUS_COOLDOWN_MS, INITIAL_WALLET_STATE } from '@ramino/shared';
-import { Accounts, identity, policy, profile } from './database.js';
+import { Accounts, validTursoUrl, identity, policy, profile } from './database.js';
 import { PushQueue, subscription } from './push.js';
 import { createRaminoServer } from './server.js';
 
@@ -196,6 +196,10 @@ it('reclaims a disconnected seat and refunds an interrupted match exactly once o
 });
 
 describe('Turso configuration', () => {
+  it('accepts regional Turso subdomains only under turso.io', () => {
+    expect(validTursoUrl('libsql://game-example.region-1.turso.io')).toBe(true);
+    expect(validTursoUrl('libsql://game.turso.io.example')).toBe(false);
+  });
   it('refuses incomplete cloud settings instead of saving on ephemeral storage', () => {
     vi.stubEnv('RAMINO_DB_PATH', '');
     vi.stubEnv('TURSO_DATABASE_URL', 'libsql://example.turso.io');
