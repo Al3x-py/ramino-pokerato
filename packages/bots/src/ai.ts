@@ -223,7 +223,11 @@ export function chooseBotAction(
       if (canPickup) {
         const attWithIt =
           view.viewerHasOpened && findPossibleAttachments([candidate], tableMelds, rules).length > 0;
-        if (candidate.isJoker || opensWithIt || attWithIt) {
+        // Break a run of turns where bots only trade jokers back and forth.
+        const recent = view.events.slice(-8);
+        const cyclingJokers = candidate.isJoker && view.stockCount > 0 && recent.length === 8 &&
+          recent.every(ev => (ev.type === 'DISCARD' || ev.type === 'DRAW_DISCARD') && ev.card?.isJoker);
+        if (!cyclingJokers && (candidate.isJoker || opensWithIt || attWithIt)) {
           return { action: { type: 'DRAW_DISCARD', playerId: viewerId }, rng };
         }
       }
