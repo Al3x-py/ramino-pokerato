@@ -1,3 +1,5 @@
+import { api, ApiError, login, nativePlatform, practiceWallet, type Consent, type Login, type Profile } from './account';
+import { initialPush, savePreferences, unsubscribeWeb, type Preferences, type PushState } from './push';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type {
@@ -134,27 +136,19 @@ export interface PlayerAccount {
   onboarded: boolean;
 }
 
-const LOCAL_USERNAMES_KEY = 'ramino-usernames-v1';
-
-function readLocalUsernameRegistry(): Record<string, string> {
-  if (typeof window === 'undefined') return {};
-  try {
-    const raw = window.localStorage.getItem(LOCAL_USERNAMES_KEY);
-    return raw ? (JSON.parse(raw) as Record<string, string>) : {};
-  } catch {
-    return {};
-  }
+function profileChanges(profile: Profile, state: AppState) {
+  return {
+    account: profile.account,
+    playerName: profile.account.username,
+    onlineElo: profile.elo,
+    onlineStats: profile.stats,
+    serverWallet: normalizeWallet(profile.wallet),
+    wallet: practiceWallet(profile.wallet, state.account?.id === profile.account.id ? state.serverWallet : null, state.wallet)
+  };
 }
 
-function writeLocalUsernameRegistry(reg: Record<string, string>): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(LOCAL_USERNAMES_KEY, JSON.stringify(reg));
-  } catch {
-    // ignore quota errors
-  }
-}
-
+let reconnectAttempts = 0;
+let bonusPending = false;
 export interface OnlineState {
   connected: boolean;
   connecting?: boolean;
@@ -176,6 +170,17 @@ interface AppState {
   playerName: string;
   account: PlayerAccount | null;
   accountModalOpen: boolean;
+  consent: Consent | null;
+  token: string | null;
+  serverWallet: PlayerWalletState | null;
+  onlineStats: Profile['stats'] | null;
+  push: PushState;
+  pushPrompt: boolean;
+  bonusHighlight: boolean;
+  updatePush: (prefs: Preferences) => Promise<void>;
+  deleteAccount: () => Promise<void>;
+  syncAccount: () => Promise<void>;
+  inviteOnline: (username: string) => void;
   offlineElo: number;
   onlineElo: number;
   locale: Locale;
@@ -224,12 +229,12 @@ interface AppState {
   setScreen: (s: ScreenMode) => void;
   dismissLobbyReward: () => void;
   setAccountModalOpen: (open: boolean) => void;
-  registerAccount: (payload: { username: string; provider: AuthProvider }) => Promise<{ ok: boolean; error?: string }>;
+  registerAccount: (payload: Login) => Promise<{ ok: boolean; error?: string }>;
   setPref: <K extends 'playerName' | 'locale' | 'theme' | 'colorblind' | 'soundOn' | 'hapticsOn' | 'cardBack' | 'difficulty' | 'tutorEnabled' | 'autoCoachEnabled' | 'gamePace'>(k: K, v: AppState[K]) => void;
   saveCustomRules: (rules: RulesConfig, saveAsPreset?: boolean) => void;
   refreshAdaptiveOpponents: (count?: number) => void;
   toggleBotOpponent: (botId: string) => void;
-  claimFreeChips: () => boolean;
+  claimFreeChips: () => Promise<boolean>;
   selectCasinoTable: (tableId: string) => boolean;
   cancelPendingMatch: () => void;
   pendingMatch: MatchOptions | null;
@@ -360,6 +365,13 @@ export const useGameStore = create<AppState>()(
       screen: 'LOBBY',
       playerName: 'Giocatore',
       account: null,
+      token: null,
+      consent: null,
+      onlineStats: null,
+      serverWallet: null,
+      push: initialPush,
+      pushPrompt: false,
+      bonusHighlight: typeof location !== 'undefined' && new URLSearchParams(location.search).has('bonus'),
       accountModalOpen: false,
       offlineElo: 1320,
       onlineElo: 1200,
@@ -422,78 +434,73 @@ export const useGameStore = create<AppState>()(
 
       setAccountModalOpen: (open) => set({ accountModalOpen: open }),
 
-      registerAccount: async ({ username, provider }) => {
-        const clean = username.trim().replace(/\s+/g, ' ').slice(0, 20);
-        if (clean.length < 3) {
-          return { ok: false, error: 'Inserisci un username di almeno 3 caratteri.' };
-        }
+      registerAccount: async ({ username, provider, idToken }) => {
+        const clean = username.trim().replace(/\s+/g, ' ');
+        if (clean.length < 3 || clean.length > 20) return { ok: false, error: 'Username di 3–20 caratteri.' };
         const st = get();
-        const accountId = st.account?.id ?? `acc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-
-        if (isAdminAccount(clean)) {
-          const nextAccount: PlayerAccount = {
-            id: accountId,
-            username: clean,
-            provider,
-            createdAt: st.account?.createdAt ?? Date.now(),
-            onboarded: true
-          };
+        if (!st.consent) return { ok: false, error: 'Accetta i termini per continuare.' };
+        if (st.token && (st.account?.provider !== 'guest' || provider === 'guest')) {
+          return { ok: false, error: 'Profilo già registrato.' };
+        }
+        try {
+          const result = await login({ provider, username: clean, idToken }, st.consent, st.token);
+          set({ ...profileChanges(result, st), token: result.token, accountModalOpen: false });
+        } catch (error) {
+          // A local guest has no online credentials. Never downgrade a rejected login to offline.
+          const unavailable = error instanceof TypeError || (error instanceof DOMException && error.name === 'TimeoutError')
+            || (error instanceof ApiError && [200, 404, 502, 503, 504].includes(error.status));
+          if (provider !== 'guest' || !unavailable || st.token) {
+            const message = error instanceof Error ? error.message : '';
+            const en = st.locale === 'en';
+            const messages: Record<string, string> = {
+              USERNAME_TAKEN: en ? 'Nickname already taken.' : 'Questo username è già in uso.',
+              INVALID_USERNAME: en ? 'Choose a different nickname.' : 'Scegli un altro username.',
+              ALREADY_LINKED: en ? 'Account already linked.' : 'Account già collegato.'
+            };
+            return { ok: false, error: messages[message] ?? (en ? 'Sign-in failed. Try again.' : 'Accesso non riuscito. Riprova.') };
+          }
           set({
-            account: nextAccount,
-            playerName: clean,
-            accountModalOpen: false
+            account: { id: 'local-' + Date.now(), username: clean, provider, createdAt: Date.now(), onboarded: true },
+            playerName: clean, accountModalOpen: false
           });
-          st.setToast('Modalità ADMIN attiva: crediti infiniti e tutti i tavoli sbloccati! 👑');
+          st.setToast('Ospite offline · gioca contro i bot. Completa la registrazione nel Profilo.');
           return { ok: true };
         }
+        st.setToast(`Benvenuto al Club, ${get().playerName}!`);
+        return { ok: true };
+      },
 
-        const key = clean.toLowerCase();
-
-        // Check local registry first (works offline)
-        const reg = readLocalUsernameRegistry();
-        const existingLocal = reg[key];
-        if (existingLocal && existingLocal !== accountId) {
-          return { ok: false, error: 'Questo username è già in uso. Scegline un altro.' };
-        }
-
-        // Check server registry if online (graceful offline fallback)
-        if (typeof fetch !== 'undefined' && location.protocol !== 'file:' && location.protocol !== 'ramino:') {
-          try {
-            const res = await fetch('/api/account/register', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ username: clean, provider, accountId })
-            });
-            if (res.status === 409) {
-              const data = (await res.json().catch(() => ({}))) as { error?: string };
-              return { ok: false, error: data.error ?? 'Questo username è già in uso. Scegline un altro.' };
-            }
-          } catch {
-            // Offline or local dev without API server: rely on local uniqueness registry
+      syncAccount: async () => {
+        const { token, wallet } = get();
+        if (!token) return;
+        try {
+          const result = await api<Profile>('account', token);
+          const current = get();
+          if (current.token !== token || current.wallet !== wallet) return;
+          set(profileChanges(result, current));
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 401 && get().token === token) {
+            set({ token: null, account: null, accountModalOpen: true, serverWallet: null, onlineStats: null, push: initialPush });
           }
         }
+      },
 
-        // Free previous username belonging to this accountId
-        for (const [k, owner] of Object.entries(reg)) {
-          if (owner === accountId && k !== key) delete reg[k];
-        }
-        reg[key] = accountId;
-        writeLocalUsernameRegistry(reg);
+      updatePush: async (preferences) => {
+        const { token, locale, push } = get();
+        if (!token) throw new Error('Registrati online per attivare le notifiche.');
+        const device = await savePreferences(token, preferences, locale, push.device);
+        if (token === get().token) set({ push: { device, preferences, prompted: true }, pushPrompt: false });
+      },
 
-        const nextAccount: PlayerAccount = {
-          id: accountId,
-          username: clean,
-          provider,
-          createdAt: st.account?.createdAt ?? Date.now(),
-          onboarded: true
-        };
-        set({
-          account: nextAccount,
-          playerName: clean,
-          accountModalOpen: false
-        });
-        st.setToast(`Benvenuto al Club, ${clean}!`);
-        return { ok: true };
+      deleteAccount: async () => {
+        const { token } = get();
+        if (token) await api('account', token, undefined, 'DELETE');
+        get().leaveOnlineRoom();
+        wsClient?.close();
+        await unsubscribeWeb().catch(() => undefined);
+        localStorage.removeItem('ramino-usernames-v1');
+        useGameStore.persist.clearStorage();
+        window.location.replace(location.pathname);
       },
 
       setPref: (k, v) => {
@@ -538,21 +545,31 @@ export const useGameStore = create<AppState>()(
         });
       },
 
-      claimFreeChips: () => {
+      claimFreeChips: async () => {
         const st = get();
-        const status = getFreeBonusStatus(st.wallet.lastFreeClaimAt);
-        if (!status.ready) return false;
-        playTone('buy', st.soundOn);
-        haptic([20, 35, 20], st.hapticsOn);
-        set({
-          wallet: {
-            ...st.wallet,
-            chips: st.wallet.chips + FREE_BONUS_CHIPS,
-            lastFreeClaimAt: Date.now()
+        if (!getFreeBonusStatus(st.wallet.lastFreeClaimAt).ready || bonusPending) return false;
+        bonusPending = true;
+        try {
+          if (st.token) {
+            const result = await api<Profile>('bonus', st.token, {});
+            if (get().token !== st.token) return false;
+            set({ ...profileChanges(result, get()),
+              pushPrompt: !st.push.prompted, push: { ...st.push, prompted: true }, bonusHighlight: false });
+          } else {
+            // Practice-only balance. It cannot be uploaded to a registered account.
+            set({ wallet: { ...st.wallet, chips: st.wallet.chips + FREE_BONUS_CHIPS, lastFreeClaimAt: Date.now() } });
           }
-        });
-        st.setToast(`🎁 +${FREE_BONUS_CHIPS} Fiche bonus riscosse! Prossimo tra 4 ore.`);
-        return true;
+          playTone('buy', st.soundOn);
+          haptic([20, 35, 20], st.hapticsOn);
+          st.setToast(`🎁 +${FREE_BONUS_CHIPS} Fiche bonus riscosse! Prossimo tra 4 ore.`);
+          return true;
+        } catch {
+          await st.syncAccount();
+          st.setToast('Bonus non disponibile. Controlla la connessione o il tempo residuo.');
+          return false;
+        } finally {
+          bonusPending = false;
+        }
       },
 
       selectCasinoTable: (tableId) => {
@@ -1418,27 +1435,30 @@ export const useGameStore = create<AppState>()(
         set({ tournament: { ...t, matches: nextMatches } });
       },
 
-      // Online WebSocket Client with local->prod fallback & auto-reconnect on 1012
+      // A session must only reach the configured game server.
+      inviteOnline: (username) => {
+        if (wsClient?.readyState === WebSocket.OPEN) wsClient.send(JSON.stringify({ type: 'INVITE', username }));
+      },
+
       connectOnlineAndSend: (msg) => {
         const PRODUCTION_WS_URL = 'wss://ramino-pokerato.onrender.com/ws';
         const resolveCandidates = (): string[] => {
           const customUrl = import.meta.env.VITE_WS_URL as string | undefined;
           const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-          const isNative = window.location.protocol === 'file:' || window.location.protocol === 'ramino:';
-          const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+          const isNative = nativePlatform() || window.location.protocol === 'file:' || window.location.protocol === 'ramino:';
           const list: string[] = [];
           if (customUrl) list.push(customUrl);
           if (isNative) {
             list.push(PRODUCTION_WS_URL);
-          } else if (isLocal) {
-            list.push(`${proto}//${window.location.host}/ws`, PRODUCTION_WS_URL);
           } else {
             list.push(`${proto}//${window.location.host}/ws`);
           }
           return Array.from(new Set(list));
         };
 
-        const sendNow = (ws: WebSocket) => ws.send(JSON.stringify(msg));
+        const sendNow = (ws: WebSocket) => ws.send(JSON.stringify({
+          ...msg, token: get().token ?? undefined, tableId: get().wallet.selectedTableId
+        }));
         if (wsClient && wsClient.readyState === WebSocket.OPEN) {
           sendNow(wsClient);
           return;
@@ -1449,6 +1469,24 @@ export const useGameStore = create<AppState>()(
 
         const candidates = resolveCandidates();
         set((st) => ({ online: { ...st.online, connecting: true, error: null } }));
+
+        const scheduleRejoin = () => {
+            const cur = get().online;
+            if (cur.roomCode && cur.secret && reconnectAttempts < 6) {
+              set({ online: { ...cur, connecting: true } });
+              window.setTimeout(() => {
+                const latest = get();
+                if (!wsClient && latest.online.roomCode === cur.roomCode && latest.online.secret === cur.secret) {
+                  latest.connectOnlineAndSend({
+                    type: 'JOIN_ROOM',
+                    roomCode: latest.online.roomCode,
+                    playerName: latest.playerName,
+                    secret: latest.online.secret
+                  });
+                }
+              }, Math.min(8000, 350 * 2 ** reconnectAttempts++));
+            }
+        };
 
         const tryConnect = (idx: number) => {
           const url = candidates[idx];
@@ -1461,6 +1499,7 @@ export const useGameStore = create<AppState>()(
                 error: 'Impossibile connettersi al server multiplayer. Verifica la connessione internet e riprova.'
               }
             }));
+            scheduleRejoin();
             return;
           }
 
@@ -1489,7 +1528,11 @@ export const useGameStore = create<AppState>()(
 
           const timeout = idx < candidates.length - 1 ? window.setTimeout(fallback, 2200) : null;
 
+          const sendVisibility = () => {
+            if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'VISIBILITY', hidden: document.hidden }));
+          };
           socket.onopen = () => {
+            document.addEventListener('visibilitychange', sendVisibility);
             opened = true;
             if (timeout) clearTimeout(timeout);
             set((st) => ({ online: { ...st.online, connected: true, connecting: false, error: null } }));
@@ -1500,6 +1543,8 @@ export const useGameStore = create<AppState>()(
             try {
               const data = JSON.parse(String(ev.data)) as ServerToClientMessage;
               if (data.type === 'ROOM_STATE') {
+                reconnectAttempts = 0;
+                sendVisibility();
                 set((st) => ({
                   online: {
                     ...st.online,
@@ -1537,7 +1582,7 @@ export const useGameStore = create<AppState>()(
                       totalHands: view.totalHands,
                       closedInHand: Boolean(view.lastHandSummary?.closedInHand && view.lastHandSummary?.closerId === view.viewerId)
                     });
-                    nextWallet = settlement.wallet;
+                    if (!st.token) nextWallet = settlement.wallet;
                     nextMatchReward = settlement.reward;
                   }
                   const botTurn = data.turnDeadline != null &&
@@ -1565,6 +1610,7 @@ export const useGameStore = create<AppState>()(
                     }
                   };
                 });
+                if (view.phase === 'MATCH_END') void get().syncAccount();
               } else if (data.type === 'CHAT_EVENT') {
                 set((st) => ({
                   online: { ...st.online, chat: [...st.online.chat.slice(-29), data.message] }
@@ -1586,27 +1632,16 @@ export const useGameStore = create<AppState>()(
           };
 
           socket.onclose = (ev) => {
+            document.removeEventListener('visibilitychange', sendVisibility);
             if (timeout) clearTimeout(timeout);
-            if (!opened && !fallbackTriggered) {
+            if (!opened) {
               fallback();
               return;
             }
-            if (wsClient === socket) wsClient = null;
+            if (wsClient !== socket) return;
+            wsClient = null;
             set((st) => ({ online: { ...st.online, connected: false, connecting: false } }));
-            const cur = get().online;
-            if (ev.code === 1012 && cur.roomCode && cur.secret) {
-              window.setTimeout(() => {
-                const latest = get();
-                if (latest.online.roomCode && latest.online.secret) {
-                  latest.connectOnlineAndSend({
-                    type: 'JOIN_ROOM',
-                    roomCode: latest.online.roomCode,
-                    playerName: latest.playerName,
-                    secret: latest.online.secret
-                  });
-                }
-              }, 350);
-            }
+            if (ev.code !== 1000) scheduleRejoin();
           };
         };
 
@@ -1640,6 +1675,7 @@ export const useGameStore = create<AppState>()(
       },
 
       leaveOnlineRoom: () => {
+        reconnectAttempts = 0;
         if (wsClient && wsClient.readyState === WebSocket.OPEN) {
           wsClient.send(JSON.stringify({ type: 'LEAVE_ROOM' }));
         }
@@ -1687,6 +1723,11 @@ export const useGameStore = create<AppState>()(
       partialize: (st) => ({
         playerName: st.playerName,
         account: st.account,
+        token: st.token,
+        consent: st.consent,
+        push: st.push,
+        onlineStats: st.onlineStats,
+        serverWallet: st.serverWallet,
         offlineElo: st.offlineElo,
         onlineElo: st.onlineElo,
         locale: st.locale,

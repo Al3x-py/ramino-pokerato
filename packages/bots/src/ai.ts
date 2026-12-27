@@ -158,6 +158,9 @@ export function chooseBotAction(
   const skill = effectiveSkill(ctx);
   const { viewerId, viewerHand: hand, rules, contract, phase, buyWindow, tableMelds } = view;
 
+  const recentlyDiscarded = (card: PlayingCard) =>
+    view.events.slice(-6).some((ev) => ev.type === 'DISCARD' && ev.playerId === viewerId && ev.card?.id === card.id);
+
   // 1. BUY_WINDOW decisions
   if (phase === 'BUY_WINDOW' && buyWindow) {
     const candidate = buyWindow.card;
@@ -169,23 +172,7 @@ export function chooseBotAction(
         !view.viewerHasOpened && findPossibleOpenings(withCard, contract, rules, 1).length > 0;
       const attWithIt =
         view.viewerHasOpened && findPossibleAttachments([candidate], tableMelds, rules).length > 0;
-      const recent = view.events.slice(-6);
-      const cyclingSameCard =
-        recent.length >= 4 &&
-        recent.some((ev) => ev.type === 'DISCARD' && ev.playerId === viewerId && ev.card?.id === candidate.id);
-      const cyclingJokers =
-        candidate.isJoker &&
-        recent.length >= 6 &&
-        recent.every((ev) => (ev.type === 'DISCARD' || ev.type === 'DRAW_DISCARD') && ev.card?.isJoker);
-
-      const shouldClaim =
-        !cyclingJokers &&
-        !cyclingSameCard &&
-        (candidate.isJoker ||
-          opensWithIt ||
-          (view.viewerHasOpened && attWithIt));
-
-      if (shouldClaim && (!rules.discardPickupBeforeOpenMustOpen || view.viewerHasOpened || opensWithIt)) {
+      if (!candidate.isJoker && !view.discardTop?.isJoker && !recentlyDiscarded(candidate) && (opensWithIt || attWithIt)) {
         return {
           action: { type: 'CLAIM_DISCARD_AS_TURN_DRAW', playerId: viewerId },
           rng
@@ -206,12 +193,11 @@ export function chooseBotAction(
       const penaltyCost = rules.buyPenaltyCards * (10.5 - skill * 3.5);
       const threshold = Math.max(8, 22 - ctx.profile.buyTendency * 16 + (penaltyCost - 7));
       const wantsBuy =
-        candidate.isJoker ||
         opensNow ||
         (!view.viewerHasOpened && fit >= threshold) ||
         (view.viewerHasOpened && fit >= threshold + 8 && r.value < ctx.profile.buyTendency * 0.7);
 
-      if (wantsBuy) {
+      if (!candidate.isJoker && !view.discardTop?.isJoker && wantsBuy) {
         return { action: { type: 'REQUEST_BUY', playerId: viewerId }, rng };
       }
       return { action: { type: 'PASS_BUY', playerId: viewerId }, rng };
@@ -222,29 +208,15 @@ export function chooseBotAction(
 
   // 2. DRAW phase
   if (phase === 'DRAW' && view.currentTurnPlayerId === viewerId) {
-    if (view.discardTop) {
+    if (view.discardTop && !view.discardTop.isJoker) {
       const candidate = view.discardTop;
       const withCard = [...hand, candidate];
       const opensWithIt =
         !view.viewerHasOpened && findPossibleOpenings(withCard, contract, rules, 1).length > 0;
-      const canPickup =
-        view.viewerHasOpened || !rules.discardPickupBeforeOpenMustOpen || opensWithIt;
-
-      if (canPickup) {
-        const attWithIt =
-          view.viewerHasOpened && findPossibleAttachments([candidate], tableMelds, rules).length > 0;
-        // Break a run of turns where bots only trade jokers or re-pick their own discard (even when stock is 0).
-        const recent = view.events.slice(-6);
-        const cyclingSameCard =
-          recent.length >= 4 &&
-          recent.some((ev) => ev.type === 'DISCARD' && ev.playerId === viewerId && ev.card?.id === candidate.id);
-        const cyclingJokers =
-          candidate.isJoker &&
-          recent.length >= 6 &&
-          recent.every((ev) => (ev.type === 'DISCARD' || ev.type === 'DRAW_DISCARD') && ev.card?.isJoker);
-        if (!cyclingJokers && !cyclingSameCard && (candidate.isJoker || opensWithIt || attWithIt)) {
-          return { action: { type: 'DRAW_DISCARD', playerId: viewerId }, rng };
-        }
+      const attWithIt =
+        view.viewerHasOpened && findPossibleAttachments([candidate], tableMelds, rules).length > 0;
+      if (!recentlyDiscarded(candidate) && (opensWithIt || attWithIt)) {
+        return { action: { type: 'DRAW_DISCARD', playerId: viewerId }, rng };
       }
     }
     return { action: { type: 'DRAW_STOCK', playerId: viewerId }, rng };

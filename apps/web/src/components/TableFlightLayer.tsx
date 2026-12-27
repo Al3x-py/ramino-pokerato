@@ -81,7 +81,7 @@ export function TableFlightLayer({
     lastSeqRef.current = newEvents.at(-1)!.seq;
 
     if (
-      typeof window === 'undefined' ||
+      typeof window === 'undefined' || document.hidden ||
       (typeof window.matchMedia === 'function' &&
         window.matchMedia('(prefers-reduced-motion: reduce)').matches)
     ) {
@@ -207,7 +207,7 @@ export function TableFlightLayer({
                 toY: to.y,
                 fromRot: -8,
                 toRot: (i - (penaltyCount - 1) / 2) * 3,
-                delayMs: 95 * (i + 1),
+                delayMs: 70 * (i + 1),
                 durationMs: 420,
               });
             }
@@ -312,7 +312,7 @@ export function TableFlightLayer({
                 toY: player.y,
                 fromRot: 5,
                 toRot: 0,
-                delayMs: 110,
+                delayMs: 70,
                 durationMs: 460,
               });
             }

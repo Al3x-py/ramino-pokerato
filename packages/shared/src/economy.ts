@@ -70,8 +70,12 @@ export const FREE_BONUS_COOLDOWN_MS = 4 * 60 * 60 * 1000;
 export const MAX_PLAYER_LEVEL = 100;
 export const ADMIN_SECRET_USERNAME = 'ADMIN';
 
+declare const __RAMINO_ADMIN_TEST__: boolean;
+
 export function isAdminAccount(username?: string | null): boolean {
-  return Boolean(username && username.trim().toUpperCase() === ADMIN_SECRET_USERNAME);
+  const enabled = typeof __RAMINO_ADMIN_TEST__ !== "undefined" ? __RAMINO_ADMIN_TEST__ :
+    typeof process !== "undefined" && process.env.ALLOW_ADMIN_TEST_MODE === "true";
+  return Boolean(enabled && username && username.trim().toUpperCase() === ADMIN_SECRET_USERNAME);
 }
 
 export const CASINO_TABLES: readonly CasinoTableConfig[] = [

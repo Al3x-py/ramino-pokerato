@@ -140,7 +140,7 @@ html[data-theme='light'] .mrc-progress-track {
   border-radius: 999px;
   background: linear-gradient(90deg, #10b981 0%, #4edea3 45%, #fbbf24 100%);
   box-shadow: 0 0 10px rgba(251, 191, 36, 0.35);
-  transition: width 0.75s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.75s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .mrc-levelup-line {

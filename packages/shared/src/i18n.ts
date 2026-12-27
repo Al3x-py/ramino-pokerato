@@ -10,8 +10,8 @@ export const CONTRACT_LABELS: Record<OpeningContract, { it: string; en: string; 
   TWO_PAIR: {
     it: 'Doppia Coppia',
     en: 'Two Pair',
-    descIt: 'Due coppie di valori diversi, semi distinti in ogni coppia (almeno una di figure o Assi)',
-    descEn: '2 distinct pairs (at least one face/Ace)'
+    descIt: 'Due coppie anche dello stesso valore, con semi diversi in ciascuna. Almeno una di figure o Assi',
+    descEn: 'Two pairs, even of the same rank, with different suits in each. At least one pair of face cards or Aces'
   },
   THREE_OF_A_KIND: {
     it: 'Tris',
@@ -22,8 +22,8 @@ export const CONTRACT_LABELS: Record<OpeningContract, { it: string; en: string; 
   FULL_HOUSE: {
     it: 'Full',
     en: 'Full House',
-    descIt: '1 Tris + 1 Coppia di valori diversi',
-    descEn: '1 Set + 1 Pair of distinct ranks'
+    descIt: 'Tris e coppia anche dello stesso valore, con semi diversi in ciascun gruppo',
+    descEn: 'Three of a kind and a pair, even of the same rank, with different suits in each group'
   },
   STRAIGHT_5: {
     it: 'Scala 40',
@@ -83,6 +83,7 @@ export const UI_STRINGS: Record<Locale, Record<string, string>> = {
     sortSuit: 'Seme',
     drawStock: 'Mazzo',
     drawDiscard: 'Scarti',
+    discardedJoker: 'Un Jolly scartato non si può pescare né comprare.',
     buyCta: 'COMPRO!',
     pass: 'Lascia',
     openCta: 'Apri il gioco',
@@ -133,6 +134,7 @@ export const UI_STRINGS: Record<Locale, Record<string, string>> = {
     sortSuit: 'Suit',
     drawStock: 'Deck',
     drawDiscard: 'Discard',
+    discardedJoker: 'A discarded Joker cannot be drawn or bought.',
     buyCta: 'BUY!',
     pass: 'Pass',
     openCta: 'Open hand',

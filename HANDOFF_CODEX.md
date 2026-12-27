@@ -3,7 +3,7 @@
 - **Progetto**: Ramino Pokerato (`/Users/ale/Desktop/RAMINO`)
 - **Repository**: `https://github.com/Al3x-py/ramino-pokerato` (branch: `main`)
 - **Hosting produzione**: `https://ramino-pokerato.onrender.com`
-- **Commit di base (`origin/main`)**: `645ebd8` (*Refresh club lobby and landscape table, clarify opening cues and streamline dealing*)
+- **Base dell’ultimo batch** — `main` e `origin/main` a `8822eff`. Leggere per prima l’ultima sezione, che sostituisce le precedenti indicazioni di rilascio.
 - **Stato globale**: MODIFICHE LOCALI SALVATE — DEPLOY IN ATTESA
 
 > Registro cumulativo mantenuto da Antigravity per la revisione finale e la pubblicazione da parte di Codex. Non inserire mai password, token o chiavi API.
@@ -423,3 +423,38 @@
   - Controllo visivo screenshot: `iphone-landscape-lobby.png`, `iphone-lobby.png`, `mac-lobby.png` — Home pulitissima, tattile, zero scroll.
 - **Pubblicazione**: pronta per **Pubblica Ramino.app** sulla Scrivania (nessun `git push` o deploy eseguito in questa sessione).
 - **Stato finale**: `MODIFICHE LOCALI SALVATE — DEPLOY IN ATTESA`.
+
+## Batch commerciale su 8822eff · codice locale da collaudare prima del rilascio
+
+Nessun commit, push o deploy. Le modifiche sono nella cartella di lavoro. Il progetto Mac preesistente in `apps/apple` rimane separato.
+
+### Modifiche
+
+- In `packages/engine/src/{game,melds,tutor}.ts`, `packages/bots/src/ai.ts` e `packages/shared/src/i18n.ts` il Full e la Doppia Coppia ammettono valori ripetuti tra gruppi con carte fisiche diverse. Il Jolly scartato blocca pesca, priorità e acquisto, senza finestra COMPRO. Nuovi test in engine e bots. Il Jolly è riutilizzabile dopo il rimescolamento.
+- In `apps/server/src/{api,database,legal,push,server}.ts` e `accounts.test.ts` sono presenti migrazioni SQLite WAL, sessioni firmate con digest revocabile, verifica JWKS, collegamento ospite, nickname univoco, consenso e cancellazione. Le partite online registrate addebitano la quota del tavolo selezionato e liquidano dal motore sul server. Stanze in memoria, riconnessione finché la stanza esiste, rimborso delle partite interrotte al riavvio. I risultati contro i bot sul dispositivo restano locali e modificabili. Non confluiscono nel saldo online.
+- API pubbliche `GET /api/config`, `/api/health`, `/privacy`, `/terms`, `/delete-account` (anche `?lang=en`). Accesso con `POST /api/auth/{guest,google,apple}`. Sessione Bearer per `GET/DELETE /api/account`, `POST /api/bonus`, `POST/DELETE /api/push`. Il login guest online conserva l’identità e il saldo server quando si collega un provider. Gli ospiti solo locali e i vecchi semi-account non hanno una migrazione verificata dei saldi.
+- In `apps/web/src` vedere `App.tsx`, `store.ts`, `account.ts`, `push.ts`, `native.ts`, `audio.ts`, i componenti account, `OnlineView`, `ProfileViews`, `Maestro`, `GameTable`, i CSS e le ricompense. Tutorial IT/EN con un esempio guidato a tocchi in sei passi, salto dal quarto, rigiocabile dal Profilo. È uno scenario didattico predefinito con XP dimostrativi e convalida del Full, senza economia reale. Vite separa tavolo, tutorial, profilo, online e telemetria. Il service worker importa `public/push-sw.js`.
+- Progetti Capacitor in `apps/web/ios` e `apps/web/android`. Vedere [MOBILE.md](apps/web/MOBILE.md) per credenziali, sincronizzazione, firma, icone, associazioni dei domini, inviti, splash, questionari età e privacy, screenshot, TestFlight e Play Internal Testing.
+
+### Verifiche locali
+
+- `npm run lint`, `npm run build` (5 workspace e PWA), `npm run typecheck` superati. `npm test` con 67/67 test, copertura motore 92,65% righe. `npm run sim:ci` con 1.000 partite, 0 crash, 0 stalli e 0 errori di conservazione.
+- `npm run e2e` ha eseguito 28 casi attivi con 32 esclusioni per dispositivo. Prima esecuzione 26 passati e due errori di import ESM di web-push. Dopo la correzione, 7/7 passati nel gruppo mirato, inclusi entrambi i fallimenti. Copertura cumulativa 28/28. Google e Apple con SDK simulati, ospite e WebSocket con server locale reale, prompt e rinuncia push, cancellazione e tutorial. La preview Playwright usa una build separata con ADMIN abilitato solo per il test.
+- Screenshot verificati a 667×375, 852×393, 932×430, 393×852, 1180×820 e 1440×900. Nessun overflow del documento. Chromium sul Mac, distribuzione 852×393, circa 60 fps, p95 16,7 ms su una misura, 3 layout. Misura da ripetere su iPhone fisico con Instruments. Dopo la correzione del sedile centrale ricontrollato il ritratto a 393×852.
+- Avvio locale in modalità produzione senza configurazione, pagine legali, health, manifest, attivazione service worker, ADMIN inattivo con 400 fiche e avvio partita verificati. `npx cap sync` completato dopo la build. Nessuna compilazione nativa firmata e nessun invio agli Store.
+
+### Prima della pubblicazione
+
+1. **Render** — Node 24, una sola istanza sempre attiva, disco persistente e backup SQLite coerenti con WAL. Configurare il percorso assoluto `RAMINO_DB_PATH` sul volume montato e una `SESSION_SECRET` casuale stabile di almeno 32 caratteri. Usare [il modello senza segreti](apps/server/.env.example). Senza configurazione in produzione il servizio mantiene le stanze di prova gratuite, ma disabilita gli account e l’economia online. In locale il database predefinito è in memoria. Il [piano gratuito Render](https://render.com/docs/free) non offre disco persistente. Per mantenere quel piano occorre un adattatore per database remoto e un worker esterno. Non impostare il percorso su disco effimero.
+2. **Accessi e notifiche** — Impostare `ALLOW_ADMIN_TEST_MODE=false`, ID Google e Apple con web per primo, callback e origini autorizzate, VAPID, APNs e account di servizio FCM come da modello. Provare due dispositivi, rinnovo sessione, collegamento e cancellazione, permessi, scadenze e revoca delle notifiche. Il job è dovuto a +4 ore, il polling è ogni secondo a processo attivo. Consegna al secondo non garantita. Verificare anche la fascia locale 22–09. Su iPhone [Web Push richiede la web app sulla Home](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/).
+3. **Privacy e sicurezza** — Completare `LEGAL_CONTROLLER`, `PRIVACY_CONTACT`, `PRIVACY_DISCLOSURES`. Revisionare basi giuridiche, soglie d’età per paese, tempi di conservazione, fornitori, trasferimenti e procedure di cancellazione con il titolare. Testi IT/EN in bozza. Verificare revoca dei token Apple alla cancellazione e migrare la sessione da storage locale a Keychain/Keystore per gli Store. Riferimenti [GDPR](https://eur-lex.europa.eu/eli/reg/2016/679/oj), [Apple](https://developer.apple.com/app-store/review/guidelines/) e [Google Play](https://support.google.com/googleplay/android-developer/answer/13327111).
+4. **Rilascio** — Ripetere collaudo hardware, prove di carico e controlli dopo la configurazione reale. Sulla Scrivania `Pubblica Ramino.app` esegue i controlli, pubblica GitHub e richiede il deploy Render del commit. Al primo uso richiede il Deploy Hook del servizio nel dialogo protetto del Mac. Verificare Live, health, config, login, WebSocket e aggiornamento della PWA. La firma e l’invio agli Store sono separati.
+
+## Aggiornamento database gratuito · sostituisce il punto 1 del batch commerciale
+
+Render Free resta invariato. Usare un database Turso Cloud **libSQL** dedicato e una sola istanza Render. Il driver libsql invia le scritture al primario e ricrea la replica temporanea all’avvio. Prima attivazione su un database vuoto, senza importare profili locali. Le tabelle vengono create automaticamente. Non avviare altre istanze o preview sullo stesso database e pubblicare a stanze vuote, perché al riavvio il server rimborsa le partite interrotte.
+
+1. In https://app.turso.tech scegliere Free, creare ramino-pokerato in Europa, motore libSQL compatibile con Embedded Replicas. Copiare l’URL libsql:// e creare un token del solo database con lettura e scrittura.
+2. In Render → ramino-pokerato → Environment aggiungere TURSO_DATABASE_URL e TURSO_AUTH_TOKEN. Generare SESSION_SECRET stabile di almeno 32 caratteri se manca, impostare ALLOW_ADMIN_TEST_MODE=false e rimuovere RAMINO_DB_PATH. Salvare senza deploy. Mai inserire credenziali nella chat, nelle variabili VITE o in Git.
+3. Al prossimo deploy autorizzato controllare /api/config per accountsEnabled=true e storage=turso. Verificare un ospite, il bonus e il saldo dopo riavvio con la stessa sessione. Monitorare le quote su Turso. Su Render Free le notifiche in scadenza durante la sospensione attendono la riattivazione. Scritture remote sincrone da misurare sotto carico.
+4. Modificati apps/server/src/{database,index,server,api,push,legal,accounts.test}.ts, configurazione di esempio, dipendenze e lockfile. Build, ESLint e 11 test server passati localmente. Collegamento a Turso e persistenza dopo riavvio Render da verificare con credenziali reali. Nessun deploy.

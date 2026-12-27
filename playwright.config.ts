@@ -11,9 +11,9 @@ export default defineConfig({
     trace: 'off'
   },
   webServer: {
-    command: 'npx vite preview --config apps/web/vite.config.ts --host 127.0.0.1 --port 4173',
+    command: 'ALLOW_ADMIN_TEST_MODE=true npx vite build --config apps/web/vite.config.ts --outDir .preview/dist && npx vite preview --outDir .preview/dist --config apps/web/vite.config.ts --host 127.0.0.1 --port 4173',
     url: 'http://127.0.0.1:4173',
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: false,
     timeout: 60_000
   },
   projects: [

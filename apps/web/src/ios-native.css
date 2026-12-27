@@ -319,7 +319,7 @@ html.is-table #root {
 .deal-oval .shoe {box-shadow:0 2px #eee0bf,0 3px #745936,0 5px #efe9d4,0 9px 10px #0007}
 .deal-progress {width:160px;height:3px;background:#ffffff20;border-radius:4px;overflow:hidden}
 .deal-progress:after {content:"";display:block;width:100%;height:100%;background:#dfbf75;transform-origin:left}
-.flying-card {transform:translate3d(var(--deal-x),var(--deal-y),0) rotate(var(--deal-angle));will-change:transform, opacity;backface-visibility:hidden}
+.flying-card {transform:translate3d(var(--deal-x),var(--deal-y),0) rotate(var(--deal-angle));backface-visibility:hidden}
 @media (prefers-reduced-motion:no-preference) {
   .flying-card {animation:deal-flight .42s cubic-bezier(0.16, 1, 0.3, 1) backwards}
   @keyframes deal-flight {from {transform:translate3d(0,0,0) rotate(-18deg);opacity:0} 12% {opacity:1}}
@@ -392,4 +392,10 @@ html.is-table #root {
   .table-shell .turn-splash-card {padding:6px 16px}
   .table-shell .turn-splash-title {font-size:14px}
   .table-shell .turn-splash-sub {display:none}
+}
+
+html.backgrounded *, html.backgrounded *::before, html.backgrounded *::after { animation-play-state: paused !important }
+.connection-banner { position:fixed; z-index:2000; inset-block-start: max(env(safe-area-inset-top), 6px); left:50%; transform:translateX(-50%); pointer-events:none; padding:6px 12px; color:#ffe09f; background:#1b201b; border:1px solid #b59757; border-radius:12px; font-size:12px }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: .01ms !important; animation-delay: 0s !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior:auto !important }
 }

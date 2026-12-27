@@ -7,6 +7,7 @@ import { dirname, resolve } from 'node:path';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
+  define: { __RAMINO_ADMIN_TEST__: JSON.stringify(process.env.ALLOW_ADMIN_TEST_MODE === 'true') },
   root: __dirname,
   publicDir: resolve(__dirname, 'public'),
   plugins: [
@@ -48,9 +49,10 @@ export default defineConfig({
         ]
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,json,webp}'],
+        importScripts: ['/push-sw.js'],
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,json,webp,avif,woff2}'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-        navigateFallbackDenylist: [/^\/api\//, /^\/ws/],
+        navigateFallbackDenylist: [/^\/(privacy|terms|delete-account)(?:[/?]|$)/, /^\/api\//, /^\/ws/],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true
@@ -60,11 +62,20 @@ export default defineConfig({
   build: {
     outDir: resolve(__dirname, 'dist'),
     emptyOutDir: true,
-    sourcemap: true
+    sourcemap: 'hidden',
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('/node_modules/@sentry/')) return 'telemetry';
+          if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'react';
+        }
+      }
+    }
   },
   server: {
     port: 5173,
     proxy: {
+      '^/(privacy|terms|delete-account)': 'http://127.0.0.1:3001',
       '/api': 'http://127.0.0.1:3001',
       '/ws': {
         target: 'ws://127.0.0.1:3001',

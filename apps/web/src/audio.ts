@@ -1,3 +1,5 @@
+import { nativePlatform } from './account';
+
 let audioCtx: AudioContext | null = null;
 
 function getCtx(): AudioContext | null {
@@ -11,8 +13,12 @@ function getCtx(): AudioContext | null {
   return audioCtx;
 }
 
+export function unlockAudio() {
+  if (getCtx()) document.removeEventListener('pointerup', unlockAudio);
+}
+
 export function playTone(kind: 'card' | 'open' | 'buy' | 'win' | 'error' | 'turn', enabled: boolean): void {
-  if (!enabled) return;
+  if (!enabled || document.hidden) return;
   const ctx = getCtx();
   if (!ctx) return;
   const now = ctx.currentTime;
@@ -106,6 +112,12 @@ function triggerIosSwitchHaptic(): void {
 
 export function haptic(pattern: number | number[], enabled: boolean): void {
   if (!enabled || typeof navigator === 'undefined') return;
+  if (nativePlatform()) {
+    void import('@capacitor/haptics').then(({ Haptics, ImpactStyle }) =>
+      Haptics.impact({ style: Array.isArray(pattern) ? ImpactStyle.Medium : ImpactStyle.Light })
+    ).catch(() => undefined);
+    return;
+  }
   if (typeof window !== 'undefined' && window.location.protocol === 'file:') {
     type NativeWindow = Window & {
       webkit?: { messageHandlers?: { raminoHaptic?: { postMessage(event: 'notify' | 'open'): void } } };

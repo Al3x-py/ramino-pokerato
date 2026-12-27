@@ -443,10 +443,10 @@ export function GameTable() {
     if (!st.autoCoachEnabled || st.rankedMode || !activeViewerId || activeTurnPlayer !== activeViewerId || (activePhase !== 'DRAW' && activePhase !== 'PLAY')) {
       return;
     }
-    const iv = setInterval(() => {
-      setHesitationSec(Math.floor((Date.now() - useGameStore.getState().turnStartedAt) / 1000));
-    }, 1000);
-    return () => clearInterval(iv);
+    // The tutor changes advice at two thresholds. Avoid a full render each second.
+    const elapsed = Date.now() - useGameStore.getState().turnStartedAt;
+    const timers = [5, 10].map(sec => setTimeout(() => setHesitationSec(sec), Math.max(0, sec * 1000 - elapsed)));
+    return () => timers.forEach(clearTimeout);
   }, [activeTurnPlayer, activePhase, activeHandNum, activeViewerId, activeHandLen, st.autoCoachEnabled, st.rankedMode]);
 
   const orderedHand = useMemo(() => {
@@ -544,7 +544,7 @@ export function GameTable() {
   const canBuyNow = Boolean(
     view &&
       view.phase === 'BUY_WINDOW' &&
-      view.buyWindow &&
+      view.buyWindow && !view.buyWindow.card.isJoker &&
       view.buyWindow.eligibleBuyers.includes(view.viewerId) &&
       !view.buyWindow.buyRequests.includes(view.viewerId) &&
       !view.buyWindow.passedBuyers.includes(view.viewerId)
@@ -552,7 +552,7 @@ export function GameTable() {
   const canClaimPriority = Boolean(
     view &&
       view.phase === 'BUY_WINDOW' &&
-      view.buyWindow &&
+      view.buyWindow && !view.buyWindow.card.isJoker &&
       view.buyWindow.nextTurnPlayerId === view.viewerId &&
       !view.buyWindow.turnPlayerPassedPriority
   );
@@ -1030,9 +1030,9 @@ export function GameTable() {
               <div className="pile-slot">
                 <button type="button"
                   data-flight-anchor="discard"
-                  className={`pile-btn discard-target ${mustDrawNow && view.discardTop ? 'pulse-gold' : ''} ${discardReady ? 'drop-ready' : ''}`}
-                  aria-label={inPlayStep ? 'Scarta la carta selezionata' : 'Pesca dagli scarti'}
-                  disabled={inPlayStep ? !discardReady : !mustDrawNow || !view.discardTop}
+                  className={`pile-btn discard-target ${mustDrawNow && view.discardTop && !view.discardTop.isJoker ? 'pulse-gold' : ''} ${discardReady ? 'drop-ready' : ''}`}
+                  aria-label={inPlayStep ? 'Scarta la carta selezionata' : view.discardTop?.isJoker ? t.discardedJoker : 'Pesca dagli scarti'}
+                  disabled={inPlayStep ? !discardReady : !mustDrawNow || !view.discardTop || view.discardTop.isJoker}
                   onClick={() => inPlayStep ? handleDiscard() : st.dispatchGameAction({ type: 'DRAW_DISCARD', playerId: view.viewerId })}
                   onDragOver={e => { if (discardReady && draggedCardId) e.preventDefault(); }}
                   onDrop={e => {
@@ -1043,6 +1043,7 @@ export function GameTable() {
                   {view.discardTop
                     ? <CardView key={view.discardTop.id} staticFace card={view.discardTop} small colorblind={st.colorblind} />
                     : <span className="discard-empty">Vuoto</span>}
+                  {view.discardTop?.isJoker && !inPlayStep && <span className="pile-draw-tag" title={t.discardedJoker}>⊘ Jolly</span>}
                   {discardReady && <span className="pile-draw-tag">SCARTA</span>}
                 </button>
                 <span className="pile-label">{t.drawDiscard} ({view.discardCount})</span>
@@ -1301,10 +1302,10 @@ export function GameTable() {
                 <button
                   type="button"
                   className="btn btn-primary"
-                  disabled={!view.discardTop}
+                  disabled={!view.discardTop || view.discardTop.isJoker}
                   onClick={() => st.dispatchGameAction({ type: 'DRAW_DISCARD', playerId: view.viewerId })}
                 >
-                  {view.discardTop ? `Prendi ${formatCard(view.discardTop)}` : t.drawDiscard}
+                  {view.discardTop?.isJoker ? (st.locale === 'it' ? 'Jolly bloccato' : 'Joker locked') : view.discardTop ? `Prendi ${formatCard(view.discardTop)}` : t.drawDiscard}
                 </button>
               </>
             ) : (

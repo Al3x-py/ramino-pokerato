@@ -248,7 +248,6 @@ export function validateOpeningGroups(
       if (!m1 || !m2) return null;
       const r1 = m1.cards[0]!.asRank;
       const r2 = m2.cards[0]!.asRank;
-      if (r1 === r2) return null;
       if (rules.twoPairRequiresOneHonor && !HONOR_RANKS.has(r1) && !HONOR_RANKS.has(r2)) {
         return null;
       }
@@ -271,7 +270,6 @@ export function validateOpeningGroups(
         pair = validatePair(g0, rules, false, allowJ);
       }
       if (!tris || !pair) return null;
-      if (tris.cards[0]!.asRank === pair.cards[0]!.asRank) return null;
       return [tris, pair];
     }
     case 'STRAIGHT_5': {
@@ -440,20 +438,23 @@ export function findPossibleOpenings(
     const out: PlayingCard[][] = [];
     for (const [rank, cards] of byRank.entries()) {
       if (requireHonor && !HONOR_RANKS.has(rank)) continue;
-      let pool = cards;
-      if (distinctSuits) {
-        const seenSuits = new Set<Suit>();
-        pool = [];
-        for (const c of cards) {
-          if (c.suit && !seenSuits.has(c.suit)) {
-            seenSuits.add(c.suit);
-            pool.push(c);
-          }
+      if (cards.length < size) continue;
+      // Preserve physical copies for disjoint groups of the same rank.
+      const group: PlayingCard[] = [];
+      const collect = (start: number): void => {
+        if (group.length === size) {
+          out.push(group.slice());
+          return;
         }
-      }
-      if (pool.length >= size) {
-        out.push(pool.slice(0, size));
-      }
+        for (let i = start; i <= cards.length - (size - group.length); i++) {
+          const card = cards[i]!;
+          if (distinctSuits && group.some((other) => other.suit === card.suit)) continue;
+          group.push(card);
+          collect(i + 1);
+          group.pop();
+        }
+      };
+      collect(0);
     }
     return out;
   };

@@ -10,13 +10,16 @@ import type {
   SerializedGameAction,
   ServerToClientMessage
 } from '@ramino/shared';
-import { isAdminAccount } from '@ramino/shared';
+import { Accounts, ApiError, canonical, nameOf, production } from './database.js';
+import { routes } from './api.js';
+import { PushQueue } from './push.js';
 import {
   applyAction,
   fallbackDiscard,
   createGame,
   createRngState,
   DEFAULT_RULES,
+  CANONICAL_8_CONTRACTS,
   getPlayerView,
   normalizeRules,
   suggestBestMove,
@@ -32,6 +35,10 @@ import {
 } from '@ramino/bots';
 
 interface Seat {
+  userId?: string;
+  tableId?: string;
+  hidden?: boolean;
+  lastInvite?: number;
   id: string;
   name: string;
   secret: string;
@@ -46,6 +53,7 @@ interface Seat {
 }
 
 interface Room {
+  notifiedSeat?: string;
   code: string;
   isPrivate: boolean;
   ranked: boolean;
@@ -78,6 +86,21 @@ function makeRoomCode(existing: Set<string>): string {
   return `R${Date.now().toString(36).toUpperCase().slice(-5)}`;
 }
 
+function onlineRules(raw?:Partial<RulesConfig>) {
+  const contracts = raw?.handContracts;
+  if (contracts && (!Array.isArray(contracts) || ![1,4,8].includes(contracts.length)
+    || !contracts.every(c=>CANONICAL_8_CONTRACTS.includes(c)))) throw new ApiError(400,'INVALID_RULES');
+  const timeout = Number(raw?.turnTimeoutSec);
+  return normalizeRules({
+    ...DEFAULT_RULES,handContracts:contracts ?? DEFAULT_RULES.handContracts,
+    isSingleMatch:contracts?.length===1,turnTimeoutSec:Number.isFinite(timeout)?Math.min(120,Math.max(15,timeout)):45,
+    buyWindowMs:Number(raw?.buyWindowMs)||DEFAULT_RULES.buyWindowMs,
+    buyPenaltyCards:raw?.buyPenaltyCards===2?2:1, maxBuysPerHand:Number.isInteger(raw?.maxBuysPerHand)
+      ?raw!.maxBuysPerHand:DEFAULT_RULES.maxBuysPerHand,
+    buyEnabled:raw?.buyEnabled!==false
+  });
+}
+
 function send(ws: WebSocket | undefined, msg: ServerToClientMessage): void {
   if (ws && ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify(msg));
@@ -104,8 +127,8 @@ function safeJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
 
 function setCors(res: ServerResponse): void {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,DELETE,OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 }
 
 async function handleOptionalGeminiTutor(
@@ -152,14 +175,25 @@ export interface RaminoServerInstance {
   shutdown: () => void;
 }
 
-export function createRaminoServer(serveWeb?: (req: IncomingMessage, res: ServerResponse) => void): RaminoServerInstance {
+export function createRaminoServer(serveWeb?: (req: IncomingMessage, res: ServerResponse) => void, accounts = new Accounts()): RaminoServerInstance {
   const rooms = new Map<string, Room>();
   const socketToRoom = new WeakMap<WebSocket, { room: Room; seatId: string }>();
-  const takenUsernames = new Map<string, string>();
-  const accountToUsername = new Map<string, string>();
 
-  const normalizeUsername = (raw: unknown): string =>
-    typeof raw === 'string' ? raw.trim().replace(/\s+/g, ' ').slice(0, 20) : '';
+  const pushes = new PushQueue(accounts);
+  if (accounts.enabled) pushes.start();
+  else console.warn('Account API disabled. Configure Turso and SESSION_SECRET.');
+  const api = routes(accounts,safeJsonBody,id => {
+    for (const room of rooms.values()) for (const seat of room.seats) {
+      if (seat.userId!==id) continue;
+      seat.ws?.close(1000);
+      seat.name = 'Ospite';
+      seat.userId = undefined;
+      seat.secret = randomUUID();
+      const p = room.game?.players.find(p=>p.id===seat.id);
+      if (p) p.name = seat.name;
+      room.chat = room.chat.filter(m=>m.senderId!==seat.id);
+    }
+  });
 
   const clearRoomTimers = (room: Room) => {
     if (room.buyTimer) { clearTimeout(room.buyTimer); room.buyTimer = null; }
@@ -172,7 +206,7 @@ export function createRaminoServer(serveWeb?: (req: IncomingMessage, res: Server
     const cutoff = Date.now() - 2 * 60 * 60 * 1000;
     for (const [code, room] of rooms) {
       const hasHumanConnected = room.seats.some((s) => !s.isBot && s.connected);
-      if (!hasHumanConnected && room.createdAt < cutoff) {
+      if (!hasHumanConnected && room.status!=='PLAYING' && room.createdAt < cutoff) {
         clearRoomTimers(room);
         rooms.delete(code);
       }
@@ -215,7 +249,7 @@ export function createRaminoServer(serveWeb?: (req: IncomingMessage, res: Server
       if (s.ws) {
         send(s.ws, {
           type: 'GAME_VIEW',
-          view: getPlayerView(room.game, s.id),
+          view: { ...getPlayerView(room.game, s.id), seed: '' },
           serverTime: now,
           turnDeadline: room.turnDeadline,
           buyDeadline: room.buyDeadline
@@ -236,9 +270,21 @@ export function createRaminoServer(serveWeb?: (req: IncomingMessage, res: Server
     clearRoomTimers(room);
     if (!room.game || room.status !== 'PLAYING') return;
     const game = room.game;
+    const active = game.players[game.currentTurnIndex];
+    const recipient = room.seats.find(s=>s.id===active?.id);
+    const turn = game.phase==='DRAW' || game.phase==='PLAY' ? recipient?.id : undefined;
+    if (room.notifiedSeat !== turn) {
+      const previous = room.seats.find(s=>s.id===room.notifiedSeat);
+      if (previous?.userId) accounts.db.prepare("DELETE FROM push_jobs WHERE kind='turn' AND url=? AND subscriptionId IN (SELECT id FROM push_subscriptions WHERE userId=?)").run('/?room='+room.code,previous.userId);
+      room.notifiedSeat = turn;
+      if (turn && recipient?.userId && (recipient.hidden || !recipient.connected)) {
+        accounts.enqueue(recipient.userId,'turn',Date.now(),'/?room='+room.code);
+      }
+    }
     if (game.phase !== 'DRAW' && game.phase !== 'PLAY') room.botTurnKey = undefined;
 
     if (game.phase === 'MATCH_END') {
+      accounts.settle(game,room.seats);
       room.status = 'FINISHED';
       room.turnDeadline = null;
       room.buyDeadline = null;
@@ -390,6 +436,7 @@ export function createRaminoServer(serveWeb?: (req: IncomingMessage, res: Server
 
   const startRoomGame = (room: Room, fillWithBots: boolean) => {
     if (room.status !== 'WAITING') return;
+    room.seats = room.seats.filter(s=>s.connected);
     if (fillWithBots && room.seats.length < room.maxPlayers) {
       const hostElo = room.seats[0]?.elo ?? 1300;
       const needed = room.maxPlayers - room.seats.length;
@@ -414,10 +461,16 @@ export function createRaminoServer(serveWeb?: (req: IncomingMessage, res: Server
       }
     }
     if (room.seats.length < 2) return;
-    const seed = `online-${room.code}-${Date.now()}`;
+    const seed = 'online-'+randomUUID();
+    try { accounts.enter(seed,room.seats); }
+    catch {
+      for (const member of room.seats) send(member.ws,{type:'ERROR',code:'TABLE_UNAVAILABLE',message:'Fiche o livello insufficienti'});
+      room.seats = room.seats.filter(s=>!s.isBot);
+      return;
+    }
     room.game = createGame({
       matchId: seed,
-      seed,
+      seed: randomUUID(),
       players: room.seats.map((s) => ({
         id: s.id,
         name: s.name,
@@ -441,7 +494,10 @@ export function createRaminoServer(serveWeb?: (req: IncomingMessage, res: Server
       return;
     }
 
-    const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+    let url:URL;
+    try { url = new URL(req.url ?? '/', 'http://localhost'); }
+    catch { res.writeHead(400); res.end(); return; }
+    if (await api(req,res,url)) return;
 
     if (url.pathname === '/api/health' && req.method === 'GET') {
       pruneStaleRooms();
@@ -483,101 +539,6 @@ export function createRaminoServer(serveWeb?: (req: IncomingMessage, res: Server
       return;
     }
 
-    if (url.pathname === '/api/account/check' && req.method === 'GET') {
-      const normalized = normalizeUsername(url.searchParams.get('username'));
-      const accountId = (url.searchParams.get('accountId') ?? '').trim();
-      if (isAdminAccount(normalized)) {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, available: true, admin: true, normalized }));
-        return;
-      }
-      if (normalized.length < 3) {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ available: false, normalized, reason: 'TOO_SHORT' }));
-        return;
-      }
-      const key = normalized.toLowerCase();
-      const existing = takenUsernames.get(key);
-      const available = !existing || existing === accountId;
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(
-        JSON.stringify({
-          available,
-          normalized,
-          reason: existing && existing !== accountId ? 'USERNAME_TAKEN' : undefined
-        })
-      );
-      return;
-    }
-
-    if (url.pathname === '/api/account/register' && req.method === 'POST') {
-      const body = await safeJsonBody(req);
-      const normalized = normalizeUsername(body.username);
-      if (isAdminAccount(normalized)) {
-        const accountId =
-          typeof body.accountId === 'string' && body.accountId.trim().length > 0
-            ? body.accountId.trim()
-            : randomUUID();
-        const provider =
-          typeof body.provider === 'string' && body.provider.trim().length > 0
-            ? body.provider.trim()
-            : 'guest';
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(
-          JSON.stringify({
-            ok: true,
-            available: true,
-            admin: true,
-            username: normalized,
-            provider,
-            accountId
-          })
-        );
-        return;
-      }
-      if (normalized.length < 3 || normalized.length > 20) {
-        res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(
-          JSON.stringify({
-            ok: false,
-            code: 'INVALID_USERNAME',
-            error: 'Lo username deve avere tra 3 e 20 caratteri.'
-          })
-        );
-        return;
-      }
-      const accountId =
-        typeof body.accountId === 'string' && body.accountId.trim().length > 0
-          ? body.accountId.trim()
-          : randomUUID();
-      const provider =
-        typeof body.provider === 'string' && body.provider.trim().length > 0
-          ? body.provider.trim()
-          : 'guest';
-      const key = normalized.toLowerCase();
-      const existing = takenUsernames.get(key);
-      if (existing && existing !== accountId) {
-        res.writeHead(409, { 'Content-Type': 'application/json' });
-        res.end(
-          JSON.stringify({
-            ok: false,
-            code: 'USERNAME_TAKEN',
-            error: 'Questo username è già in uso. Scegline un altro.'
-          })
-        );
-        return;
-      }
-      const prevKey = accountToUsername.get(accountId);
-      if (prevKey && prevKey !== key) {
-        takenUsernames.delete(prevKey);
-      }
-      takenUsernames.set(key, accountId);
-      accountToUsername.set(accountId, key);
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, username: normalized, provider, accountId }));
-      return;
-    }
-
     if (serveWeb && !url.pathname.startsWith('/api/') && (req.method === 'GET' || req.method === 'HEAD')) {
       serveWeb(req, res);
       return;
@@ -586,13 +547,14 @@ export function createRaminoServer(serveWeb?: (req: IncomingMessage, res: Server
     res.end(JSON.stringify({ error: 'Not found' }));
   });
 
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 65536 });
 
   wss.on('connection', (ws) => {
-    ws.on('message', (data) => {
-      let msg: ClientToServerMessage;
+    ws.on('error',()=>ws.terminate());
+    const handle = (data:unknown) => {
+      let msg: (ClientToServerMessage | {type:'VISIBILITY';hidden:boolean} | {type:'INVITE';username:string}) & {token?:string;tableId?:string};
       try {
-        msg = JSON.parse(String(data)) as ClientToServerMessage;
+        msg = JSON.parse(String(data)) as typeof msg;
       } catch {
         send(ws, { type: 'ERROR', code: 'BAD_JSON', message: 'Messaggio non valido' });
         return;
@@ -603,18 +565,32 @@ export function createRaminoServer(serveWeb?: (req: IncomingMessage, res: Server
         return;
       }
 
+      const joining = msg.type==='CREATE_ROOM' || msg.type==='JOIN_ROOM' || msg.type==='QUICK_MATCH';
+      const user = joining && (msg.token || (production && accounts.enabled)) ? accounts.authenticate(msg.token) : undefined;
+      const previous = socketToRoom.get(ws);
+      if (joining && previous && (msg.type!=='JOIN_ROOM' || msg.roomCode.toUpperCase()!==previous.room.code)) {
+        const oldSeat = previous.room.seats.find(s=>s.ws===ws);
+        if (previous.room.status==='PLAYING') throw new ApiError(409,'ALREADY_PLAYING');
+        if (oldSeat) {
+          oldSeat.connected=false;
+          oldSeat.ws=undefined;
+          broadcastRoomState(previous.room);
+        }
+        socketToRoom.delete(ws);
+      }
       if (msg.type === 'CREATE_ROOM') {
         pruneStaleRooms();
         const code = makeRoomCode(new Set(rooms.keys()));
-        const seatId = msg.playerId || `p-${randomUUID().slice(0, 8)}`;
-        const secret = msg.secret || randomUUID();
+        const seatId = 'p-'+randomUUID();
+        const secret = randomUUID();
         const seat: Seat = {
           id: seatId,
-          name: (msg.playerName || 'Giocatore').slice(0, 24),
+          userId:user?.id, tableId:msg.tableId,
+          name: user?.username ?? (msg.playerName || 'Giocatore').slice(0, 24),
           secret,
           isBot: false,
           isHost: true,
-          elo: 1300,
+          elo: user?.elo ?? 1300,
           connected: true,
           ready: true,
           ws
@@ -622,9 +598,9 @@ export function createRaminoServer(serveWeb?: (req: IncomingMessage, res: Server
         const room: Room = {
           code,
           isPrivate: Boolean(msg.isPrivate),
-          ranked: Boolean(msg.ranked),
+          ranked: Boolean(user && msg.ranked),
           maxPlayers: Math.max(2, Math.min(4, msg.maxPlayers || 4)),
-          rules: normalizeRules(msg.rules ?? DEFAULT_RULES),
+          rules: onlineRules(msg.rules),
           status: 'WAITING',
           seats: [seat],
           game: null,
@@ -649,8 +625,10 @@ export function createRaminoServer(serveWeb?: (req: IncomingMessage, res: Server
           return;
         }
         // Reconnect check by secret
-        const existing = room.seats.find((s) => msg.secret && s.secret === msg.secret);
+        const existing = room.seats.find((s) => s.userId ? s.userId===user?.id : !user && msg.secret && s.secret===msg.secret);
         if (existing) {
+          if (existing.ws && existing.ws!==ws) existing.ws.close(1000);
+          existing.hidden=false;
           existing.ws = ws;
           existing.connected = true;
           socketToRoom.set(ws, { room, seatId: existing.id });
@@ -662,15 +640,16 @@ export function createRaminoServer(serveWeb?: (req: IncomingMessage, res: Server
           send(ws, { type: 'ERROR', code: 'ROOM_FULL', message: 'Stanza piena o partita già iniziata' });
           return;
         }
-        const seatId = msg.playerId || `p-${randomUUID().slice(0, 8)}`;
-        const secret = msg.secret || randomUUID();
+        const seatId = 'p-'+randomUUID();
+        const secret = randomUUID();
         room.seats.push({
           id: seatId,
-          name: (msg.playerName || 'Ospite').slice(0, 24),
+          userId:user?.id, tableId:msg.tableId,
+          name: user?.username ?? (msg.playerName || 'Ospite').slice(0, 24),
           secret,
           isBot: false,
           isHost: false,
-          elo: 1300,
+          elo: user?.elo ?? 1300,
           connected: true,
           ready: true,
           ws
@@ -683,18 +662,19 @@ export function createRaminoServer(serveWeb?: (req: IncomingMessage, res: Server
       if (msg.type === 'QUICK_MATCH') {
         pruneStaleRooms();
         const openRoom = Array.from(rooms.values()).find(
-          (r) => !r.isPrivate && r.status === 'WAITING' && r.seats.length < r.maxPlayers
+          (r) => !r.isPrivate && (!user || !r.seats.some(s=>s.userId===user.id)) && r.status === 'WAITING' && r.seats.length < r.maxPlayers
         );
         if (openRoom) {
-          const seatId = msg.playerId || `p-${randomUUID().slice(0, 8)}`;
-          const secret = msg.secret || randomUUID();
+          const seatId = 'p-'+randomUUID();
+          const secret = randomUUID();
           openRoom.seats.push({
             id: seatId,
-            name: (msg.playerName || 'Giocatore').slice(0, 24),
+            userId:user?.id, tableId:msg.tableId,
+            name: user?.username ?? (msg.playerName || 'Giocatore').slice(0, 24),
             secret,
             isBot: false,
             isHost: false,
-            elo: msg.elo || 1300,
+            elo: user?.elo ?? 1300,
             connected: true,
             ready: true,
             ws
@@ -703,22 +683,23 @@ export function createRaminoServer(serveWeb?: (req: IncomingMessage, res: Server
           broadcastRoomState(openRoom);
         } else {
           const code = makeRoomCode(new Set(rooms.keys()));
-          const seatId = msg.playerId || `p-${randomUUID().slice(0, 8)}`;
-          const secret = msg.secret || randomUUID();
+          const seatId = 'p-'+randomUUID();
+          const secret = randomUUID();
           const room: Room = {
             code,
             isPrivate: false,
-            ranked: true,
+            ranked: !!user,
             maxPlayers: 4,
             rules: normalizeRules(DEFAULT_RULES),
             status: 'WAITING',
             seats: [{
               id: seatId,
-              name: (msg.playerName || 'Giocatore').slice(0, 24),
+              userId:user?.id, tableId:msg.tableId,
+              name: user?.username ?? (msg.playerName || 'Giocatore').slice(0, 24),
               secret,
               isBot: false,
               isHost: true,
-              elo: msg.elo || 1300,
+              elo: user?.elo ?? 1300,
               connected: true,
               ready: true,
               ws
@@ -746,8 +727,19 @@ export function createRaminoServer(serveWeb?: (req: IncomingMessage, res: Server
       }
       const { room, seatId } = binding;
       const seat = room.seats.find((s) => s.id === seatId);
-      if (!seat) return;
+      if (!seat || seat.ws!==ws) return;
 
+      if (msg.type==='VISIBILITY') {
+        seat.hidden = msg.hidden===true;
+        return;
+      }
+      if (msg.type==='INVITE') {
+        if (!room.isPrivate || !seat.userId || room.status!=='WAITING' || Date.now()-(seat.lastInvite??0)<30000) return;
+        seat.lastInvite = Date.now();
+        const target = (accounts.db.prepare('SELECT id FROM users WHERE canonical=?').get(canonical(nameOf(msg.username))) as {id:string}|undefined);
+        if (target && target.id!==seat.userId) accounts.enqueue(String(target.id),'invites',Date.now(),'/?room='+room.code);
+        return;
+      }
       if (msg.type === 'START_ROOM') {
         if (!seat.isHost) {
           send(ws, { type: 'ERROR', code: 'NOT_HOST', message: 'Solo l’host può avviare' });
@@ -760,7 +752,7 @@ export function createRaminoServer(serveWeb?: (req: IncomingMessage, res: Server
       if (msg.type === 'GAME_ACTION' && room.game) {
         // Authoritative validation: prevent impersonating another playerId
         const action = msg.action as SerializedGameAction;
-        if ('playerId' in action && action.playerId !== seatId) {
+        if (!('playerId' in action) || action.playerId !== seatId || room.status!=='PLAYING') {
           send(ws, { type: 'ERROR', code: 'FORBIDDEN', message: 'Azione non autorizzata' });
           return;
         }
@@ -812,6 +804,12 @@ export function createRaminoServer(serveWeb?: (req: IncomingMessage, res: Server
         broadcastRoomState(room);
         if (room.status === 'PLAYING') scheduleNext(room);
       }
+    };
+    ws.on('message', data=>{
+      try { handle(data); }
+      catch (e) {
+        send(ws,{type:'ERROR',code:e instanceof ApiError?e.message:'INVALID_REQUEST',message:'Richiesta non valida'});
+      }
     });
 
     ws.on('close', () => {
@@ -819,7 +817,7 @@ export function createRaminoServer(serveWeb?: (req: IncomingMessage, res: Server
       if (!binding) return;
       const { room, seatId } = binding;
       const seat = room.seats.find((s) => s.id === seatId);
-      if (seat && seat.ws === ws) {
+      if (rooms.has(room.code) && seat && seat.ws === ws) {
         seat.connected = false;
         seat.ws = undefined;
         broadcastRoomState(room);
@@ -835,8 +833,10 @@ export function createRaminoServer(serveWeb?: (req: IncomingMessage, res: Server
     shutdown: () => {
       for (const room of rooms.values()) clearRoomTimers(room);
       for (const client of wss.clients) client.close(1012, 'Server restarting');
+      rooms.clear();
+      pushes.stop();
       wss.close();
-      server.close();
+      server.close(()=>accounts.db.close());
     }
   };
 }

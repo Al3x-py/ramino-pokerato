@@ -1,6 +1,10 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { Crown, Loader2, Spade, UserRound, X } from 'lucide-react';
 import './AuthOnboardingModal.css';
+import { useGameStore } from '../store';
+import { policyVersion } from '../account';
+import { OAuthButton } from './OAuthButton';
+import { ConsentScreen, DeleteAccount, NotificationSettings } from './AccountSettings';
 
 export type AuthProvider = 'google' | 'apple' | 'guest';
 
@@ -11,6 +15,7 @@ export interface AuthOnboardingModalProps {
   onComplete: (payload: {
     username: string;
     provider: AuthProvider;
+    idToken?: string;
   }) => Promise<{ ok: boolean; error?: string }>;
   onClose?: () => void;
 }
@@ -75,13 +80,42 @@ const PROVIDER_OPTIONS: ReadonlyArray<{
   },
 ];
 
-export function AuthOnboardingModal({
+export function AuthOnboardingModal(props: AuthOnboardingModalProps) {
+  const consent = useGameStore(st => st.consent);
+  const prompt = useGameStore(st => st.pushPrompt);
+  useEffect(() => {
+    const refresh = () => { void useGameStore.getState().syncAccount(); };
+    const message = (event: MessageEvent) => {
+      if (event.data?.type === 'BONUS_READY') {
+        useGameStore.setState({ bonusHighlight: true });
+        refresh();
+      }
+    };
+    refresh();
+    window.addEventListener('online', refresh);
+    navigator.serviceWorker?.addEventListener('message', message);
+    return () => {
+      window.removeEventListener('online', refresh);
+      navigator.serviceWorker?.removeEventListener('message', message);
+    };
+  }, []);
+  if (!consent?.termsAcceptedAt || consent.privacyPolicyVersion !== policyVersion) return <ConsentScreen />;
+  if (prompt) return <div className="aom-backdrop" role="dialog" aria-modal="true" data-testid="push-prompt">
+    <div className="aom-panel"><NotificationSettings prompt /></div>
+  </div>;
+  return props.open ? <AuthForm {...props} /> : null;
+}
+
+function AuthForm({
   open,
   initialAccount,
   canClose = false,
   onComplete,
   onClose,
 }: AuthOnboardingModalProps) {
+  const lang = useGameStore(st => st.locale);
+  const en = lang === 'en';
+  const registered = useGameStore(st => Boolean(st.token));
   const titleId = useId();
   const subtitleId = useId();
   const [provider, setProvider] = useState<AuthProvider>(
@@ -114,8 +148,9 @@ export function AuthOnboardingModal({
 
   const isEditing = Boolean(initialAccount);
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (e?: FormEvent, idToken?: string) => {
+    e?.preventDefault();
+    if (provider !== 'guest' && !idToken) return;
     if (submitting) return;
 
     const trimmed = username.trim();
@@ -131,7 +166,7 @@ export function AuthOnboardingModal({
     setError(null);
     setSubmitting(true);
     try {
-      const result = await onComplete({ username: trimmed, provider });
+      const result = await onComplete({ username: trimmed, provider, idToken });
       if (!result.ok) {
         setError(result.error ?? 'Username non disponibile o errore di accesso.');
       }
@@ -172,17 +207,18 @@ export function AuthOnboardingModal({
           </div>
           <div className="aom-title-wrap">
             <h2 id={titleId} className="aom-title">
-              {isEditing ? 'Il tuo Profilo' : 'Benvenuto al Club'}
+              {isEditing ? (en ? 'Account settings' : 'Impostazioni account') : (en ? 'Welcome to the Club' : 'Benvenuto al Club')}
             </h2>
             <p id={subtitleId} className="aom-subtitle">
-              Scegli come accedere e il tuo username unico
+              {registered ? initialAccount?.username : (en ? 'Choose how to sign in and a unique nickname' : 'Scegli come accedere e il tuo username unico')}
             </p>
           </div>
         </header>
 
-        <form className="aom-form" onSubmit={handleSubmit} noValidate>
+        {(!registered || initialAccount?.provider === 'guest') && <form className="aom-form" onSubmit={handleSubmit} noValidate>
+          {registered && <strong>{en ? 'Link to Google or Apple' : 'Collega a Google o Apple'}</strong>}
           <div className="aom-providers" role="group" aria-label="Metodo di accesso">
-            {PROVIDER_OPTIONS.map((opt) => {
+            {PROVIDER_OPTIONS.filter(opt => !registered || opt.id !== 'guest').map((opt) => {
               const selected = provider === opt.id;
               return (
                 <button
@@ -203,17 +239,17 @@ export function AuthOnboardingModal({
                     {opt.id === 'guest' && <UserRound size={16} />}
                   </span>
                   <span className="aom-provider-copy">
-                    <span className="aom-provider-title">{opt.title}</span>
-                    <span className="aom-provider-label">{opt.label}</span>
+                    <span className="aom-provider-title">{en && opt.id === 'guest' ? 'Guest' : opt.title}</span>
+                    <span className="aom-provider-label">{en ? (opt.id === 'guest' ? 'Play as guest' : 'Continue with ' + opt.title) : opt.label}</span>
                   </span>
                 </button>
               );
             })}
           </div>
 
-          <div className="aom-field">
+          {!registered && <div className="aom-field">
             <label htmlFor="auth-username" className="aom-label">
-              Username (unico nel gioco)
+              {en ? 'Unique nickname' : 'Username (unico nel gioco)'}
             </label>
             <input
               id="auth-username"
@@ -235,9 +271,9 @@ export function AuthOnboardingModal({
               disabled={submitting}
             />
             <p className="aom-hint">
-              Anche con Google o Apple puoi scegliere il tuo nome pubblico.
+              {en ? 'Choose once. Returning players can enter their existing nickname.' : 'La scelta è definitiva. Se hai già un account, inserisci il tuo nome.'}
             </p>
-          </div>
+          </div>}
 
           {error && (
             <div className="aom-error" role="alert" data-testid="auth-error">
@@ -245,7 +281,7 @@ export function AuthOnboardingModal({
             </div>
           )}
 
-          <button
+          {provider === 'guest' ? (!registered && <button
             type="submit"
             className="aom-submit-btn"
             data-testid="auth-submit-btn"
@@ -257,10 +293,15 @@ export function AuthOnboardingModal({
                 <span>Accesso in corso…</span>
               </>
             ) : (
-              <span>{isEditing ? 'Salva Profilo' : 'Entra nel Club'}</span>
+              <span>{en ? 'Enter the Club' : 'Entra nel Club'}</span>
             )}
-          </button>
-        </form>
+          </button>) : <OAuthButton key={provider} provider={provider} lang={lang} busy={submitting}
+            onToken={idToken => void handleSubmit(undefined, idToken)} />}
+        </form>}
+        {isEditing && <div className="aom-form aom-profile">
+          {registered && <NotificationSettings />}
+          <DeleteAccount />
+        </div>}
       </div>
     </div>
   );

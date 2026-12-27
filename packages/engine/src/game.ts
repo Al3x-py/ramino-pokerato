@@ -674,7 +674,7 @@ function resolveBuyWindowInternal(state: GameState): void {
     }
   }
 
-  if (winnerId && state.discard.length > 0) {
+  if (winnerId && state.discard.length > 0 && !state.discard.at(-1)?.isJoker && !bw.card.isJoker) {
     const buyer = state.players.find((p) => p.id === winnerId)!;
     const bought = state.discard.pop()!;
     buyer.hand.push(bought);
@@ -735,6 +735,13 @@ export function applyAction(
     if (!skipHistory) state.actionLog.push(action);
   };
   const currentPlayer = state.players[state.currentTurnIndex]!;
+
+  if (
+    (action.type === 'DRAW_DISCARD' || action.type === 'CLAIM_DISCARD_AS_TURN_DRAW' || action.type === 'REQUEST_BUY') &&
+    (state.discard.at(-1)?.isJoker || state.buyWindow?.card.isJoker)
+  ) {
+    return fail(origState, 'A discarded Joker cannot be drawn or bought');
+  }
 
   switch (action.type) {
     case 'START_NEXT_HAND': {
@@ -1177,7 +1184,7 @@ export function applyAction(
       const nextPlayer = state.players[nextIdx]!;
       const eligibleBuyers = getEligibleBuyers(state, currentPlayer.id, nextPlayer.id);
 
-      if (eligibleBuyers.length > 0) {
+      if (!card!.isJoker && eligibleBuyers.length > 0) {
         state.buyWindow = {
           discarderId: currentPlayer.id,
           card: card!,

@@ -14,6 +14,7 @@ export default tseslint.config(
       'test-results/**',
       '**/*.d.ts',
       'apps/web/public/**',
+      'apps/web/ios/**', 'apps/web/android/**',
       'apps/apple/engine.js', 'apps/apple/Game/**', 'apps/apple/build/**'
     ]
   },

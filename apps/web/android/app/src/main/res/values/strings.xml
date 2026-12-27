@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Ramino Pokerato</string>
+    <string name="title_activity_main">Ramino Pokerato</string>
+    <string name="package_name">it.ramino.pokerato</string>
+    <string name="custom_url_scheme">it.ramino.pokerato</string>
+</resources>

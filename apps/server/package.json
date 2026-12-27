@@ -14,7 +14,11 @@
     "@ramino/bots": "*",
     "@ramino/engine": "*",
     "@ramino/shared": "*",
+    "@types/web-push": "^3.6.4",
+    "jose": "^6.3.1",
+    "libsql": "^0.5.29",
     "sirv": "^3.0.2",
+    "web-push": "^4.0.0",
     "ws": "^8.18.1"
   },
   "devDependencies": {

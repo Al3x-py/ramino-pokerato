@@ -99,6 +99,15 @@ export function suggestBestMove(view: PlayerGameView): TutorSuggestion {
 
   // Buy window recommendation
   if (phase === 'BUY_WINDOW' && buyWindow) {
+    if (buyWindow.card.isJoker || discardTop?.isJoker) {
+      const priority = view.currentTurnPlayerId === view.viewerId;
+      return {
+        kind: priority ? 'DRAW_STOCK' : 'PASS_BUY',
+        titleIt: priority ? 'Pesca dal mazzo' : 'Passa l’acquisto',
+        reasonIt: 'Un Jolly scartato non si può pescare né comprare.',
+        confidence: 1
+      };
+    }
     if (view.currentTurnPlayerId === view.viewerId) {
       const candidate = buyWindow.card;
       const withCard = [...hand, candidate];
@@ -110,14 +119,12 @@ export function suggestBestMove(view: PlayerGameView): TutorSuggestion {
           (findPossibleAttachments([candidate], tableMelds, rules).length > 0 ||
             findBestHandPartition(withCard, rules).deadwoodPoints <
               findBestHandPartition(hand, rules).deadwoodPoints));
-      if (improvesHand || candidate.isJoker) {
+      if (improvesHand) {
         return {
           kind: 'DRAW_DISCARD',
           cardIds: [candidate.id],
           titleIt: `Prendi ${formatCard(candidate)} dagli scarti (Priorità)`,
-          reasonIt: candidate.isJoker
-            ? 'È un Jolly: prenderlo dagli scarti ti dà un vantaggio enorme e impedisce agli altri di comprarlo.'
-            : opensWithIt
+          reasonIt: opensWithIt
               ? 'Questa carta ti permette di aprire subito!'
               : 'Migliora il tuo gioco e blocca gli acquisti avversari.',
           confidence: 0.9
@@ -137,14 +144,12 @@ export function suggestBestMove(view: PlayerGameView): TutorSuggestion {
       const opensNow =
         !view.viewerHasOpened && findPossibleOpenings(withCard, contract, rules, 1).length > 0;
       const syn = cardSynergyScore(candidate, withCard, rules);
-      if (candidate.isJoker || opensNow || syn >= 18) {
+      if (opensNow || syn >= 18) {
         return {
           kind: 'BUY',
           cardIds: [candidate.id],
           titleIt: `COMPRO ${formatCard(candidate)}!`,
-          reasonIt: candidate.isJoker
-            ? 'Un Jolly vale molto più della carta di penalità!'
-            : opensNow
+          reasonIt: opensNow
               ? 'Ti sblocca subito l’apertura di questa mano.'
               : 'Aumenta fortemente le tue probabilità di chiudere la combinazione richiesta.',
           confidence: 0.85
@@ -161,20 +166,18 @@ export function suggestBestMove(view: PlayerGameView): TutorSuggestion {
 
   // Draw phase
   if (phase === 'DRAW' && view.currentTurnPlayerId === view.viewerId) {
-    if (discardTop) {
+    if (discardTop && !discardTop.isJoker) {
       const withCard = [...hand, discardTop];
       const opensNow =
         !view.viewerHasOpened && findPossibleOpenings(withCard, contract, rules, 1).length > 0;
       const attNow =
         view.viewerHasOpened && findPossibleAttachments([discardTop], tableMelds, rules).length > 0;
-      if (discardTop.isJoker || opensNow || attNow) {
+      if (opensNow || attNow) {
         return {
           kind: 'DRAW_DISCARD',
           cardIds: [discardTop.id],
           titleIt: `Pesca ${formatCard(discardTop)} dagli scarti`,
-          reasonIt: discardTop.isJoker
-            ? 'Prendi sempre il Jolly dagli scarti.'
-            : opensNow
+          reasonIt: opensNow
               ? 'Completa subito l’apertura richiesta per questa mano!'
               : 'Puoi legarla subito a un gioco sul tavolo.',
           confidence: 0.92
@@ -184,7 +187,9 @@ export function suggestBestMove(view: PlayerGameView): TutorSuggestion {
     return {
       kind: 'DRAW_STOCK',
       titleIt: 'Pesca dal mazzo',
-      reasonIt: 'La carta scartata non ti aiuta subito: meglio pescare una carta coperta.',
+      reasonIt: discardTop?.isJoker
+        ? 'Un Jolly scartato non si può pescare né comprare.'
+        : 'La carta scartata non ti aiuta subito: meglio pescare una carta coperta.',
       confidence: 0.74
     };
   }
@@ -300,9 +305,9 @@ export interface ProactiveCoachAlert {
 
 const CONTRACT_ERROR_HINTS: Record<string, string> = {
   PAIR: 'Mano 1: serve 1 coppia di figure (J, Q, K) o Assi di semi diversi (senza Jolly).',
-  TWO_PAIR: 'Mano 2: servono 2 coppie di valori diversi, almeno una di figure (J, Q, K) o Assi.',
+  TWO_PAIR: 'Mano 2: servono 2 coppie anche dello stesso valore, con semi diversi in ciascuna. Almeno una deve essere di figure o Assi.',
   THREE_OF_A_KIND: 'Mano 3: serve 1 tris (3 carte stesso valore, semi diversi).',
-  FULL_HOUSE: 'Mano 4: serve 1 full (1 tris + 1 coppia di valori diversi).',
+  FULL_HOUSE: 'Mano 4: serve un tris e una coppia anche dello stesso valore, con semi diversi in ciascun gruppo.',
   STRAIGHT_5: 'Mano 5: serve la Scala 40 (combinazioni valide per almeno 40 punti, senza Jolly).',
   FOUR_OF_A_KIND: 'Mano 6: serve 1 poker (4 carte stesso valore, 4 semi diversi).',
   STRAIGHT_FLUSH_5: 'Mano 7: serve una scala colore di 5 carte consecutive dello stesso seme (senza Jolly).',
@@ -334,13 +339,11 @@ export function detectPlayerDifficulty(
     const candidate = buyWindow.card;
     const opensWithIt =
       !view.viewerHasOpened && findPossibleOpenings([...viewerHand, candidate], contract, rules, 1).length > 0;
-    if (candidate.isJoker || opensWithIt) {
+    if (!candidate.isJoker && !view.discardTop?.isJoker && opensWithIt) {
       return {
         reason: 'CRUCIAL_BUY',
         urgency: 'critical',
-        headlineIt: candidate.isJoker
-          ? 'Occasione d’oro: c’è un Jolly negli scarti!'
-          : 'Compra questa carta: ti fa aprire subito!',
+        headlineIt: 'Compra questa carta: ti fa aprire subito!',
         suggestion
       };
     }

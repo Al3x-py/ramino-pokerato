@@ -460,3 +460,22 @@ html[data-theme='light'] .aom-error {
     animation: none;
   }
 }
+
+.aom-panel { max-height: 100%; }
+.aom-settings { font-size: .88rem; line-height: 1.4; }
+.aom-settings p { margin: 0; }
+.aom-settings a { color: inherit; text-decoration-color: #d7ab52; text-underline-offset: 3px; }
+.aom-line, .aom-check { display: flex; align-items: center; gap: .6rem; }
+.aom-line { justify-content: space-between; flex-wrap: wrap; }
+.aom-check { min-height: 40px; cursor: pointer; }
+.aom-check input { flex: 0 0 20px; height: 20px; accent-color: #d7ab52; }
+.aom-profile { margin-top: .8rem; border-top: 1px solid #d7ab5266; padding-top: .7rem; }
+.aom-switches { display: grid; grid-template-columns: repeat(auto-fit,minmax(168px,1fr)); gap: .25rem; }
+.aom-secondary { background: transparent; border: 1px solid #d7ab5280; color: inherit; padding: .5rem .75rem; border-radius: 10px; cursor: pointer; }
+.aom-danger { background: #792d29; color: #fff; }
+.aom-oauth { background: black; color: white; }
+.aom-providers:has(> :last-child:nth-child(2)) { grid-template-columns: 1fr 1fr; }
+@media (orientation: landscape) and (max-height: 500px) {
+  .aom-settings { font-size: .8rem; gap: .42rem; }
+  .aom-panel { width: min(575px,100%); }
+}

@@ -105,7 +105,7 @@ export function MatchRewardCard(props: MatchRewardCardProps) {
         >
           <div
             className="mrc-progress-fill"
-            style={{ width: `${displayPct}%` }}
+            style={{ width: '100%', transformOrigin: 'left', transform: `scaleX(${displayPct / 100})` }}
           />
         </div>
       </div>

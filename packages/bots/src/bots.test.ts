@@ -35,6 +35,28 @@ describe('300 Adaptive Bots Roster & Matchmaking', () => {
     expect(deltas.b2!).toBeLessThan(0);
   });
 
+  it('never draws, claims or buys a discarded Joker even with empty stock', () => {
+    const profile = BOT_ROSTER[0]!;
+    const ctx = { profile, rng: createRngState('wild'), tilt: 0 };
+    const game = createGame({
+      seed: 'wild', players: [{ id: 'human', name: 'Ale' }, { id: profile.id, name: profile.name, isBot: true }]
+    });
+    game.stock = [];
+    const card = { id: 'wild', deck: 0 as const, rank: null, suit: null, isJoker: true };
+    game.discard = [card];
+    const view = getPlayerView(game, profile.id);
+    expect(chooseBotAction(view, ctx).action.type).toBe('DRAW_STOCK');
+    const window = {
+      ...view, phase: 'BUY_WINDOW' as const,
+      buyWindow: {
+        card, discarderId: 'other', nextTurnPlayerId: profile.id, eligibleBuyers: ['human'],
+        buyRequests: [], passedBuyers: [], turnPlayerPassedPriority: false
+      }
+    };
+    expect(chooseBotAction(window, ctx).action.type).toBe('PASS_DISCARD_PRIORITY');
+    expect(chooseBotAction({ ...window, viewerId: 'human' }, ctx).action.type).toBe('PASS_BUY');
+  });
+
   it('bot AI operates strictly on masked PlayerGameView without accessing hidden cards', () => {
     const g = createGame({
       seed: 'bot-mask',

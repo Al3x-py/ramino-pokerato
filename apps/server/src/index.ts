@@ -1,3 +1,4 @@
+import { Accounts } from './database.js';
 import sirv from 'sirv';
 import { fileURLToPath } from 'node:url';
 import { createRaminoServer } from './server.js';
@@ -13,7 +14,7 @@ if (isMain) {
       res.setHeader('Cache-Control', path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache');
     }
   });
-  const instance = createRaminoServer(serveWeb);
+  const instance = createRaminoServer(serveWeb, Accounts.configured());
   instance.server.listen(port, () => {
     console.log(`Ramino Pokerato authoritative server listening on http://localhost:${port}`);
   });

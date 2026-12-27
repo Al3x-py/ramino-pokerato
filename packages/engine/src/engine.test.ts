@@ -107,7 +107,7 @@ describe('All 8 Poker Opening Contracts', () => {
     expect(validateOpeningGroups('PAIR', [[c('a1', 14, 'S'), j()]], DEFAULT_RULES)).toBeNull();
   });
 
-  it('Hand 2: TWO_PAIR requires two distinct ranks with at least one honor pair', () => {
+  it('Hand 2: TWO_PAIR requires at least one honor pair', () => {
     expect(
       validateOpeningGroups(
         'TWO_PAIR',
@@ -131,17 +131,18 @@ describe('All 8 Poker Opening Contracts', () => {
       )
     ).toBeNull();
 
-    // Duplicate rank rejected
-    expect(
-      validateOpeningGroups(
-        'TWO_PAIR',
-        [
-          [c('q1', 12, 'S'), c('q2', 12, 'D')],
-          [c('q3', 12, 'H', 1), c('q4', 12, 'C', 1)]
-        ],
-        DEFAULT_RULES
-      )
-    ).toBeNull();
+  });
+
+  it.each(['TWO_PAIR', 'FULL_HOUSE'] as const)('%s permits the same rank across disjoint groups only', (contract) => {
+    const first = [c('ks', 13, 'S'), c('kh', 13, 'H')];
+    if (contract === 'FULL_HOUSE') first.push(c('kd', 13, 'D'));
+    const second = [c('kc', 13, 'C'), c('ks2', 13, 'S', 1)];
+    expect(validateOpeningGroups(contract, [first, second], DEFAULT_RULES)).not.toBeNull();
+    expect(validateOpeningGroups(contract, [first, [second[0]!, first[0]!]], DEFAULT_RULES)).toBeNull();
+    expect(validateOpeningGroups(contract, [first, [second[0]!, c('kc2', 13, 'C', 1)]], DEFAULT_RULES)).toBeNull();
+    const matches = findPossibleOpenings([...first, ...second], contract, DEFAULT_RULES);
+    expect(matches.length).toBeGreaterThan(0);
+    for (const match of matches) expect(validateOpeningGroups(contract, match, DEFAULT_RULES)).not.toBeNull();
   });
 
   it('Hand 3: THREE_OF_A_KIND requires 3 distinct suits', () => {
@@ -353,6 +354,37 @@ describe('Game State Machine, BUY_WINDOW, Joker Swap, Scoring & Anti-Cheat', () 
     const serialized = JSON.stringify(view);
     const hiddenOpponentCard = g.players[1]!.hand[0]!.id;
     expect(serialized.includes(hiddenOpponentCard)).toBe(false);
+  });
+
+  it('skips COMPRO for discarded Jokers and recycles them only under the top discard', () => {
+    const g = createGame({
+      seed: 'joker-discard',
+      players: ['p0', 'p1', 'p2'].map((id) => ({ id, name: id }))
+    });
+    g.phase = 'PLAY';
+    g.players[1]!.hand = [j('wild'), c('keep', 6, 'D')];
+    const result = applyAction(g, { type: 'DISCARD', playerId: 'p1', cardId: 'wild' });
+    expect(result.ok).toBe(true);
+    const next = result.state;
+    expect(next.phase).toBe('DRAW');
+    expect(next.buyWindow).toBeNull();
+    expect(next.discard.at(-1)?.id).toBe('wild');
+    expect(applyAction(next, { type: 'DRAW_DISCARD', playerId: 'p2' }).ok).toBe(false);
+    const legacy = {
+      ...next, phase: 'BUY_WINDOW' as const,
+      buyWindow: {
+        card: next.discard.at(-1)!, discarderId: 'p1', nextTurnPlayerId: 'p2', eligibleBuyers: ['p0'],
+        buyRequests: [], passedBuyers: [], turnPlayerPassedPriority: false
+      }
+    };
+    expect(applyAction(legacy, { type: 'CLAIM_DISCARD_AS_TURN_DRAW', playerId: 'p2' }).ok).toBe(false);
+    expect(applyAction(legacy, { type: 'REQUEST_BUY', playerId: 'p0' }).ok).toBe(false);
+    next.stock = [];
+    next.discard = [next.discard.at(-1)!, c('cover', 5, 'D')];
+    const draw = applyAction(next, { type: 'DRAW_STOCK', playerId: 'p2' });
+    expect(draw.ok).toBe(true);
+    expect(draw.state.players[2]!.hand.at(-1)?.id).toBe('wild');
+    expect(draw.state.discard.map((card) => card.id)).toEqual(['cover']);
   });
 
   it('handles BUY_WINDOW priority (turn player priority + closest clockwise tie-break + penalty card)', () => {
@@ -660,14 +692,14 @@ describe('Game State Machine, BUY_WINDOW, Joker Swap, Scoring & Anti-Cheat', () 
         eligibleBuyers: ['p2']
       }
     };
-    expect(suggestBestMove(buyView).kind).toBe('DRAW_DISCARD');
+    expect(suggestBestMove(buyView).kind).toBe('DRAW_STOCK');
     const nonTurnBuy = {
       ...buyView,
       viewerId: 'p2',
       currentTurnPlayerId: 'p1',
       buyWindow: { ...buyView.buyWindow, eligibleBuyers: ['p2'] }
     };
-    expect(suggestBestMove(nonTurnBuy).kind).toBe('BUY');
+    expect(suggestBestMove(nonTurnBuy).kind).toBe('PASS_BUY');
     const nonTurnPass = {
       ...nonTurnBuy,
       buyWindow: { ...nonTurnBuy.buyWindow, card: c('2s', 2, 'S') },
@@ -859,10 +891,10 @@ describe('Game State Machine, BUY_WINDOW, Joker Swap, Scoring & Anti-Cheat', () 
       ).length
     ).toBeGreaterThan(0);
 
-    // Tutor DRAW_DISCARD when discard is a Joker, and idle PASS_BUY when not viewer turn
+    // Tutor DRAW_STOCK when discard is a Joker, and idle PASS_BUY when not viewer turn
     const gT = createGame({ seed: 't2', players: [{ id: 'p0', name: 'A' }, { id: 'p1', name: 'B' }] });
     const vT = getPlayerView(gT, 'p1');
-    expect(suggestBestMove({ ...vT, discardTop: j('joker-2') }).kind).toBe('DRAW_DISCARD');
+    expect(suggestBestMove({ ...vT, discardTop: j('joker-2') }).kind).toBe('DRAW_STOCK');
     expect(suggestBestMove({ ...vT, viewerId: 'p0' }).kind).toBe('PASS_BUY');
     expect(suggestBestMove({ ...vT, viewerHand: [c('3d', 3, 'D'), c('9c', 9, 'C')], phase: 'BUY_WINDOW', currentTurnPlayerId: 'p1', buyWindow: { discarderId: 'p0', card: c('2s', 2, 'S'), nextTurnPlayerId: 'p1', buyRequests: [], passedBuyers: [], turnPlayerPassedPriority: false, eligibleBuyers: [] } }).kind).toBe('DRAW_STOCK');
 
@@ -923,7 +955,7 @@ describe('Game State Machine, BUY_WINDOW, Joker Swap, Scoring & Anti-Cheat', () 
     );
     expect(inv?.reason).toBe('INVALID_MOVE');
 
-    // Crucial buy alert for Joker
+    // No buy alert for discarded Joker
     const buyAlert = detectPlayerDifficulty(
       {
         ...baseView,
@@ -941,7 +973,7 @@ describe('Game State Machine, BUY_WINDOW, Joker Swap, Scoring & Anti-Cheat', () 
       },
       { hesitationSec: 0, unopenedTurns: 0, invalidAttempts: 0 }
     );
-    expect(buyAlert?.reason).toBe('CRUCIAL_BUY');
+    expect(buyAlert).toBeNull();
 
     // Danger high points alert
     const danger = detectPlayerDifficulty(
@@ -1015,9 +1047,14 @@ describe('Single Match (Partita Singola v1.3)', () => {
       });
       expect(getCurrentContract(g)).toBe(contract);
 
-      // Draw & discard by p1 to verify BUY_WINDOW behavior
+      // Only a legal natural discard can trigger COMPRO.
       g = applyAction(g, { type: 'DRAW_STOCK', playerId: 'p1' }).state;
-      g = applyAction(g, { type: 'DISCARD', playerId: 'p1', cardId: g.players[1]!.hand[0]!.id }).state;
+      const natural = g.players[1]!.hand.find((card) =>
+        !card.isJoker && card.rank !== null && card.rank < 11 && card.rank !== 5 && card.rank !== 10
+      )!;
+      const discard = applyAction(g, { type: 'DISCARD', playerId: 'p1', cardId: natural.id });
+      expect(discard.ok).toBe(true);
+      g = discard.state;
       if (contract === 'HAND_CLOSE') {
         expect(g.phase).toBe('DRAW');
         expect(g.buyWindow).toBeNull();

@@ -122,3 +122,8 @@ html[data-theme='light'] .table-shell.felt-surface {
 @container appview (max-height:365px) {
   .contract-hint-pill > small {display:none}
 }
+
+@media (orientation:portrait) and (max-width:520px) {
+  .table-shell .oval-seat.seat-north .seat-card { flex-direction:column !important;gap:2px }
+  .table-shell .oval-seat.seat-north .seat-card-top { width:100% }
+}

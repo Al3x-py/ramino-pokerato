@@ -1,21 +1,23 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Gamepad2, Settings, Trophy, User, Users } from 'lucide-react';
 import { FREE_BONUS_CHIPS, getLevelFromTrophies, getLevelWinBonus, isAdminAccount } from '@ramino/shared';
 import { useGameStore, type ScreenMode } from './store';
 import { useResponsiveCardScale } from './lib/useResponsiveCardScale';
 import { AuthOnboardingModal } from './components/AuthOnboardingModal';
 import { CasinoBankrollBar } from './components/CasinoBankrollBar';
-import { GameTable } from './components/GameTable';
+import { useShallow } from 'zustand/react/shallow';
+import { policyVersion, nativePlatform } from './account';
 import { IosHints } from './components/IosHints';
 import { LobbyProfileRewardModal } from './components/LobbyProfileRewardModal';
 import { SingleExtractionView } from './components/SingleExtractionView';
-import {
-  HomeLobbyView,
-  OnlineView,
-  ProfileHubView,
-  TournamentView
-} from './components/LobbyViews';
+import { HomeLobbyView } from './components/LobbyViews';
 import './components/CircoloSanremo.css';
+
+const GameTable = lazy(() => import('./components/GameTable').then(m => ({ default: m.GameTable })));
+const OnlineView = lazy(() => import('./components/OnlineView').then(m => ({ default: m.OnlineView })));
+const ProfileHubView = lazy(() => import('./components/ProfileViews').then(m => ({ default: m.ProfileHubView })));
+const TournamentView = lazy(() => import('./components/ProfileViews').then(m => ({ default: m.TournamentView })));
+const Maestro = lazy(() => import('./components/Maestro'));
 
 type NavId = 'LOBBY' | 'ONLINE' | 'TOURNAMENT' | 'PROFILE';
 
@@ -40,7 +42,7 @@ function Distribution({ players, size }: { players: number; size: number }) {
           '--deal-x': `${x! * 35 + (x ? 0 : n * 1.65)}cqw`,
           '--deal-y': `${y! * 34 + (x ? n * 2.4 : 0)}cqh`,
           '--deal-angle': `${x! * 90 + n * 2}deg`,
-          animationDelay: `${80 + i * 1950 / (players * size)}ms`
+          animationDelay: `${60 + Math.floor(i / 2) * Math.min(75, 2000 / Math.ceil(players * size / 2)) + (i % 2) * 28}ms`
         } as CSSProperties} />;
       })}
     </div>
@@ -48,7 +50,46 @@ function Distribution({ players, size }: { players: number; size: number }) {
 }
 
 export function App() {
-  const st = useGameStore();
+  const reconnect = useGameStore(s => Boolean(s.online.connecting && s.online.roomCode));
+  return <Suspense fallback={<div className="deal felt-surface" role="status">Ramino Pokerato…</div>}>
+    {reconnect && <div className="connection-banner" role="status">Riconnessione al tavolo…</div>}
+    <Shell />
+  </Suspense>;
+}
+
+function Shell() {
+  const st = useGameStore(useShallow(s => ({
+    trained: s.stats.unlockedAchievements.some(id => id === 'tutorial_done' || id === 'tutorial_skipped'),
+    account: s.account,
+    accountModalOpen: s.accountModalOpen,
+    cancelPendingMatch: s.cancelPendingMatch,
+    cancelSingleExtraction: s.cancelSingleExtraction,
+    claimFreeChips: s.claimFreeChips,
+    colorblind: s.colorblind,
+    confirmSingleMatchStart: s.confirmSingleMatchStart,
+    connectOnlineAndSend: s.connectOnlineAndSend,
+    consent: s.consent,
+    customRules: s.customRules,
+    dealMatch: s.dealMatch,
+    dismissLobbyReward: s.dismissLobbyReward,
+    localGame: Boolean(s.localGame),
+    locale: s.locale,
+    pendingLobbyReward: s.pendingLobbyReward,
+    pendingMatch: s.pendingMatch,
+    playerName: s.playerName,
+    registerAccount: s.registerAccount,
+    screen: s.screen,
+    selectedBotIds: s.selectedBotIds,
+    setAccountModalOpen: s.setAccountModalOpen,
+    setPref: s.setPref,
+    setScreen: s.setScreen,
+    singleExtraction: s.singleExtraction,
+    soundOn: s.soundOn,
+    theme: s.theme,
+    toast: s.toast,
+    unlockAchievement: s.unlockAchievement,
+    wallet: s.wallet
+  })));
   useResponsiveCardScale();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsRef = useRef<HTMLDivElement | null>(null);
@@ -94,20 +135,30 @@ export function App() {
     };
   }, [st.screen]);
 
-  // Deep-link invite ?room=CODE
+  const [replay, setReplay] = useState(false);
+  const [invite, setInvite] = useState(() => new URLSearchParams(location.search).get('room'));
+  const ready = Boolean(st.account?.onboarded && st.consent?.privacyPolicyVersion === policyVersion);
+  const tutorial = replay || (ready && !st.localGame && st.screen === 'LOBBY' && !st.trained);
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const room = params.get('room');
-    if (room) {
-      st.setScreen('ONLINE');
-      st.connectOnlineAndSend({
-        type: 'JOIN_ROOM',
-        roomCode: room,
-        playerName: st.playerName
-      });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const play = () => setReplay(true);
+    const join = (e: Event) => setInvite((e as CustomEvent<string>).detail);
+    window.addEventListener('ramino-room', join);
+    if (nativePlatform()) void import('./native').then(m => m.initNative());
+    window.addEventListener('ramino-tutorial', play);
+    return () => {
+      window.removeEventListener('ramino-room', join);
+      window.removeEventListener('ramino-tutorial', play);
+    };
   }, []);
+  const joining = useRef('');
+  useEffect(() => {
+    if (!ready || tutorial || !invite || !/^[a-z0-9]{6}$/i.test(invite) || joining.current === invite) return;
+    joining.current = invite;
+    st.setScreen('ONLINE');
+    st.connectOnlineAndSend({ type: 'JOIN_ROOM', roomCode: invite.toUpperCase(), playerName: st.playerName });
+    setInvite(null);
+    if (location.protocol.startsWith('http')) history.replaceState(null, '', location.pathname);
+  }, [invite, ready, tutorial, st]);
 
   useEffect(() => {
     const boot = document.getElementById('boot');
@@ -117,9 +168,14 @@ export function App() {
 
   useEffect(() => {
     if (!st.pendingMatch) return;
-    const id = window.setTimeout(st.dealMatch, 2600);
+    const id = window.setTimeout(st.dealMatch, matchMedia('(prefers-reduced-motion: reduce)').matches ? 450 : 2600);
     return () => window.clearTimeout(id);
   }, [st.pendingMatch, st.dealMatch]);
+
+  if (tutorial) return <Maestro locale={st.locale} onExit={(completed) => {
+    st.unlockAchievement(completed ? 'tutorial_done' : 'tutorial_skipped');
+    setReplay(false);
+  }} />;
 
   if (st.singleExtraction) {
     return (
@@ -160,7 +216,7 @@ export function App() {
         <button
           type="button"
           className="sanremo-profile-btn"
-          aria-label={`Profilo di ${st.playerName}, Livello ${lvlInfo.level}`}
+          aria-label={`Profilo di ${st.playerName} · ${st.account?.provider === 'apple' ? 'Apple' : st.account?.provider === 'google' ? 'Google' : 'Ospite'}, Livello ${lvlInfo.level}`}
           onClick={() => st.setAccountModalOpen(true)}
         >
           <span className="sanremo-avatar" aria-hidden="true">{playerInitial}</span>

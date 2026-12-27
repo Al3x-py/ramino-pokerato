@@ -5,13 +5,27 @@ import { join } from 'node:path';
 const SHOTS_DIR = process.env.SHOTS_DIR ?? join(process.cwd(), 'docs', 'screenshots');
 mkdirSync(SHOTS_DIR, { recursive: true });
 
+async function accept(page: import('@playwright/test').Page) {
+  await expect(page.getByTestId('consent-continue')).toBeDisabled();
+  await expect(page.getByTestId('auth-username-input')).toHaveCount(0);
+  await page.getByTestId('consent-checkbox').check();
+  await page.getByTestId('consent-continue').click();
+}
+async function skipLesson(page: import('@playwright/test').Page) {
+  for (const step of [1,2,3]) {
+    await expect(page.getByTestId('maestro')).toHaveAttribute('data-step',String(step));
+    await expect(page.getByTestId('skip-tutorial')).toHaveCount(0);
+    await page.getByTestId('lesson-action').click();
+  }
+  await page.getByTestId('skip-tutorial').click();
+}
 async function seedAccount(page: import('@playwright/test').Page, username = 'AleClub') {
   await page.addInitScript((name) => {
     if (!localStorage.getItem('ramino-pokerato-store-v1')) {
       localStorage.setItem('ramino-pokerato-store-v1', JSON.stringify({
         version: 2,
-        state: {
-          playerName: name,
+        state: { consent: { privacyPolicyVersion: '1.0', termsAcceptedAt: Date.now() },
+          playerName: name, stats: { unlockedAchievements: ['tutorial_done'] },
           account: { id: 'acc-test-1', username: name, provider: 'guest', createdAt: Date.now(), onboarded: true }
         }
       }));
@@ -85,7 +99,7 @@ for (const gesture of ['tap', 'drag']) {
     ] });
     await page.addInitScript(saved => {
       localStorage.setItem('ramino-pokerato-store-v1', JSON.stringify({
-        version: 0, state: { localGame: saved, autoCoachEnabled: false, soundOn: false }
+        version: 0, state: { consent: { privacyPolicyVersion: '1.0', termsAcceptedAt: Date.now() }, localGame: saved, autoCoachEnabled: false, soundOn: false }
       }));
     }, game);
     await page.goto('/');
@@ -129,7 +143,7 @@ test('group, separate, drag opening and close the hand', async ({page}, info) =>
   game.players[1]!.hand = ['d0-H-13','d0-D-4','d0-S-13'].map(id => deck.find(c => c.id === id)!);
   await page.addInitScript(saved => {
     localStorage.setItem('ramino-pokerato-store-v1', JSON.stringify({
-      version:0, state:{ localGame:saved, handOrder:saved.players[1]!.hand.map(c => c.id), autoCoachEnabled:false, soundOn:false }
+      version:0, state: { consent: { privacyPolicyVersion: '1.0', termsAcceptedAt: Date.now() }, localGame:saved, handOrder:saved.players[1]!.hand.map(c => c.id), autoCoachEnabled:false, soundOn:false }
     }));
   },game);
   await page.goto('/');
@@ -187,7 +201,7 @@ test('landscape groups persist, protect against discards and play a set', async 
     .map(t => deck.find(c => c.id === 'd0-' + t)!);
   await page.goto('/');
   await page.evaluate(saved => localStorage.setItem('ramino-pokerato-store-v1', JSON.stringify({
-    version:0, state:{ localGame:saved,handOrder:saved.players[1]!.hand.map(c=>c.id),autoCoachEnabled:false,soundOn:false }
+    version:0, state: { consent: { privacyPolicyVersion: '1.0', termsAcceptedAt: Date.now() }, localGame:saved,handOrder:saved.players[1]!.hand.map(c=>c.id),autoCoachEnabled:false,soundOn:false }
   })),game);
   await page.reload();
   const resume = page.getByRole('button',{name:/Riprendi Mano/});
@@ -260,7 +274,7 @@ test('single match extraction, persistence, HUD indicator, end summary, rematch 
     .map((id) => deck.find((c) => c.id === id)!);
   await page.evaluate((saved) => localStorage.setItem('ramino-pokerato-store-v1', JSON.stringify({
     version: 1,
-    state: { localGame: saved, handOrder: saved.players[1]!.hand.map((c: { id: string }) => c.id), autoCoachEnabled: false, soundOn: false }
+    state: { consent: { privacyPolicyVersion: '1.0', termsAcceptedAt: Date.now() }, localGame: saved, handOrder: saved.players[1]!.hand.map((c: { id: string }) => c.id), autoCoachEnabled: false, soundOn: false }
   })), game);
   await page.reload();
   await page.getByRole('button', { name: /Riprendi Singola · Full/i }).click();
@@ -382,7 +396,7 @@ test('dynamic zero-scroll table (3,6,9,12,14 melds + long run), magnification & 
       const stateCopy = { ...game, tableMelds: buildTestMelds(count) };
       await page.evaluate((saved) => localStorage.setItem('ramino-pokerato-store-v1', JSON.stringify({
         version: 1,
-        state: { localGame: saved, handOrder: saved.players[1]!.hand.map((c: { id: string }) => c.id), autoCoachEnabled: false, soundOn: false }
+        state: { consent: { privacyPolicyVersion: '1.0', termsAcceptedAt: Date.now() }, localGame: saved, handOrder: saved.players[1]!.hand.map((c: { id: string }) => c.id), autoCoachEnabled: false, soundOn: false }
       })), stateCopy);
       await page.reload();
       await page.getByRole('button', { name: /Riprendi Mano/i }).click();
@@ -487,7 +501,7 @@ test('shows cleared Pokers pill when natural 4-card Pokers are swept off the tab
     }
   ];
   await page.addInitScript((state) => {
-    localStorage.setItem('ramino-pokerato-store-v1', JSON.stringify({ state: { localGame: state }, version: 1 }));
+    localStorage.setItem('ramino-pokerato-store-v1', JSON.stringify({ state: { consent: { privacyPolicyVersion: '1.0', termsAcceptedAt: Date.now() }, localGame: state }, version: 1 }));
   }, game);
   await page.goto('/');
   await page.getByRole('button', { name: /Riprendi Mano/i }).click();
@@ -555,10 +569,13 @@ test('iOS follows real orientation without horizontal lobby overflow', async ({ 
 test('casino chips economy: 4h free bonus, locked salons, entry fee, level win bonus & level-up', async ({ page }, info) => {
   test.skip(info.project.name !== 'macbook-pro');
   await page.evaluate(() => {}).catch(() => {});
+  await page.route('**/api/auth/guest', route => route.fulfill({ status:503,json:{error:'offline'} }));
   await page.goto('/');
+  await accept(page);
   await page.getByTestId('auth-username-input').fill('EconPlayer');
   await page.getByTestId('auth-submit-btn').click();
   await expect(page.getByTestId('auth-onboarding-modal')).toHaveCount(0);
+  await skipLesson(page);
   // Starts with 400 chips & Lv.1
   await expect(page.getByTestId('wallet-chips').first()).toContainText(/\b400\b/);
   await expect(page.getByTestId('wallet-level').first()).toContainText('Lv. 1');
@@ -601,7 +618,7 @@ test('casino chips economy: 4h free bonus, locked salons, entry fee, level win b
     .map((id) => deck.find((c) => c.id === id)!);
   await page.evaluate((saved) => localStorage.setItem('ramino-pokerato-store-v1', JSON.stringify({
     version: 2,
-    state: {
+    state: { consent: { privacyPolicyVersion: '1.0', termsAcceptedAt: Date.now() },
       localGame: saved,
       account: { id: 'acc-econ-1', username: 'EconPlayer', provider: 'guest', createdAt: Date.now(), onboarded: true },
       playerName: 'EconPlayer',
@@ -662,7 +679,7 @@ test('natural poker stays grouped as a compact 4-card stack on table and a joker
   game.players[1]!.hand = ids.map(id => deck.find(c => c.id === id)!);
   await page.addInitScript(saved => {
     localStorage.setItem('ramino-pokerato-store-v1', JSON.stringify({
-      version:2, state:{ localGame:saved, handOrder:saved.players[1]!.hand.map(c => c.id), autoCoachEnabled:false, soundOn:false }
+      version:2, state: { consent: { privacyPolicyVersion: '1.0', termsAcceptedAt: Date.now() }, localGame:saved, handOrder:saved.players[1]!.hand.map(c => c.id), autoCoachEnabled:false, soundOn:false }
     }));
   },game);
   await page.goto('/');
@@ -702,7 +719,7 @@ test('hand close with joker and final discard closes the hand, and pair honor gu
   await page.evaluate((saved) => {
     localStorage.setItem('ramino-pokerato-store-v1', JSON.stringify({
       version: 2,
-      state: { localGame: saved, handOrder: saved.players[1]!.hand.map((c: { id: string }) => c.id), autoCoachEnabled: false, soundOn: false }
+      state: { consent: { privacyPolicyVersion: '1.0', termsAcceptedAt: Date.now() }, localGame: saved, handOrder: saved.players[1]!.hand.map((c: { id: string }) => c.id), autoCoachEnabled: false, soundOn: false }
     }));
   }, pairGame);
   await page.reload();
@@ -728,7 +745,7 @@ test('hand close with joker and final discard closes the hand, and pair honor gu
   await page.evaluate((saved) => {
     localStorage.setItem('ramino-pokerato-store-v1', JSON.stringify({
       version: 2,
-      state: { localGame: saved, handOrder: saved.players[1]!.hand.map((c: { id: string }) => c.id), autoCoachEnabled: false, soundOn: false }
+      state: { consent: { privacyPolicyVersion: '1.0', termsAcceptedAt: Date.now() }, localGame: saved, handOrder: saved.players[1]!.hand.map((c: { id: string }) => c.id), autoCoachEnabled: false, soundOn: false }
     }));
   }, closeGame);
   await page.reload();
@@ -754,7 +771,7 @@ test('blue shadow highlights all playable melds in hand and flights fire on draw
   await page.addInitScript((saved) => {
     localStorage.setItem('ramino-pokerato-store-v1', JSON.stringify({
       version: 2,
-      state: { localGame: saved, handOrder: saved.players[1]!.hand.map((c: { id: string }) => c.id), autoCoachEnabled: false, soundOn: false }
+      state: { consent: { privacyPolicyVersion: '1.0', termsAcceptedAt: Date.now() }, localGame: saved, handOrder: saved.players[1]!.hand.map((c: { id: string }) => c.id), autoCoachEnabled: false, soundOn: false }
     }));
   }, game);
   await page.goto('/');
@@ -776,21 +793,35 @@ test('blue shadow highlights all playable melds in hand and flights fire on draw
 
 test('semi-account onboarding supports Google/Apple/Guest with unique username validation', async ({ page }, info) => {
   test.skip(info.project.name !== 'macbook-pro');
-  await page.addInitScript(() => {
-    localStorage.setItem('ramino-usernames-v1', JSON.stringify({ mariorossi: 'other-acc-99' }));
+  await page.route('**/api/config', r => r.fulfill({json:{googleClientId:'test',appleClientId:'test'}}));
+  await page.route('https://accounts.google.com/gsi/client', r => r.fulfill({contentType:'text/javascript',body:`
+    window.google={accounts:{id:{initialize(o){this.callback=o.callback},renderButton(el){
+      const b=document.createElement('button');b.textContent='Google SDK';b.type='button';
+      b.onclick=()=>this.callback({credential:'mock-google'});el.replaceChildren(b)
+    }}}}`}));
+  await page.route('https://appleid.cdn-apple.com/**',r=>r.fulfill({contentType:'text/javascript',body:`
+    window.AppleID={auth:{init(o){this.state=o.state},async signIn(){return {authorization:{id_token:'mock-apple',state:this.state}}}}}`}));
+  await page.route('**/api/auth/google', r => {
+    expect(r.request().postDataJSON()).toMatchObject({username:'MarioRossi',idToken:'mock-google'});
+    return r.fulfill({status:409,json:{error:'USERNAME_TAKEN'}});
+  });
+  await page.route('**/api/auth/apple', r => {
+    expect(r.request().postDataJSON()).toMatchObject({username:'AleUnico',idToken:'mock-apple'});
+    return r.fulfill({json:{token:'test',account:{id:'test',username:'AleUnico',provider:'apple',onboarded:true},wallet:{chips:400},elo:1300}});
   });
   await page.goto('/');
+  await accept(page);
   const modal = page.getByTestId('auth-onboarding-modal');
   await expect(modal).toBeVisible();
   await page.getByTestId('auth-provider-google').click();
   await page.getByTestId('auth-username-input').fill('MarioRossi');
-  await page.getByTestId('auth-submit-btn').click();
+  await page.getByText('Google SDK').click();
   await expect(page.getByTestId('auth-error')).toContainText(/già in uso/i);
-
   await page.getByTestId('auth-provider-apple').click();
   await page.getByTestId('auth-username-input').fill('AleUnico');
-  await page.getByTestId('auth-submit-btn').click();
+  await page.locator('.aom-oauth').click();
   await expect(modal).toHaveCount(0);
+  await skipLesson(page);
   await expect(page.getByRole('button', { name: /AleUnico · Apple/i })).toBeVisible();
 });
 
@@ -804,7 +835,7 @@ test('smart card scaler enlarges cards on desktop compared to iPhone landscape',
     await page.addInitScript((saved) => {
       localStorage.setItem('ramino-pokerato-store-v1', JSON.stringify({
         version: 2,
-        state: {
+        state: { consent: { privacyPolicyVersion: '1.0', termsAcceptedAt: Date.now() },
           localGame: saved,
           account: { id: 'acc-s', username: 'ScaleTest', provider: 'guest', createdAt: Date.now(), onboarded: true },
           autoCoachEnabled: false,
@@ -829,7 +860,7 @@ test('one continuous clock across bot draw and play', async ({page},info) => {
   game.phase = 'DRAW';
   game.currentTurnIndex = 0;
   await page.addInitScript(saved => localStorage.setItem('ramino-pokerato-store-v1', JSON.stringify({
-    version:2, state:{localGame:saved, gamePace:'REALISTIC', soundOn:false}
+    version:2, state: { consent: { privacyPolicyVersion: '1.0', termsAcceptedAt: Date.now() },localGame:saved, gamePace:'REALISTIC', soundOn:false}
   })),game);
   await page.goto('/');
   await page.getByRole('button',{name:/Riprendi Mano/}).click();
@@ -843,10 +874,13 @@ test('one continuous clock across bot draw and play', async ({page},info) => {
 
 test('secret ADMIN nickname grants infinite credits & unlocks all tables, and drag shows reorder glow', async ({ page }, info) => {
   test.skip(info.project.name !== 'macbook-pro');
+  await page.route('**/api/auth/guest', route => route.fulfill({ status:503,json:{error:'offline'} }));
   await page.goto('/');
+  await accept(page);
   await page.getByTestId('auth-username-input').fill('ADMIN');
   await page.getByTestId('auth-submit-btn').click();
   await expect(page.getByTestId('auth-onboarding-modal')).toHaveCount(0);
+  await skipLesson(page);
   await expect(page.getByTestId('wallet-chips').first()).toContainText('∞');
 
   // Open dedicated 5-table picker modal: Monte Carlo Royal (normally Lv.20 / 1000 chips) is unlocked and selectable
@@ -868,4 +902,60 @@ test('secret ADMIN nickname grants infinite credits & unlocks all tables, and dr
   await expect(dst).toHaveAttribute('data-drop-indicator', 'after');
   await dst.dispatchEvent('drop');
   await expect(page.locator('[data-drop-indicator]')).toHaveCount(0);
+});
+
+test('first visit, guest API, six lessons, contextual bonus and removal', async ({page},info) => {
+  test.skip(info.project.name !== 'iphone-16-landscape');
+  const {createRaminoServer} = await import('../apps/server/src/server.js');
+  const srv = createRaminoServer();
+  await new Promise<void>(resolve => srv.server.listen(0,'127.0.0.1',resolve));
+  const address = srv.server.address();
+  if (!address || typeof address === 'string') throw Error('server failed');
+  try {
+    await page.route('**/api/**', async r => {
+      const url = new URL(r.request().url());
+      const response = await r.fetch({url:'http://127.0.0.1:'+address.port+url.pathname+url.search});
+      await r.fulfill({response});
+    });
+    await page.goto('/');
+    await page.waitForSelector('#boot',{state:'detached'});
+    await page.screenshot({path:join(SHOTS_DIR,'consent.png')});
+    await accept(page);
+    await page.getByTestId('auth-username-input').fill('MaestroTest');
+    await page.getByTestId('auth-submit-btn').click();
+    for (const [i,step] of [1,2,3,4,5,5,5,5,5,5,6,6].entries()) {
+      await expect(page.getByTestId('maestro')).toHaveAttribute('data-step',String(step));
+      await expect(page.getByTestId('lesson-action')).toBeInViewport({ratio:1});
+      if (i===1 || i===3) await page.screenshot({path:join(SHOTS_DIR,'maestro-'+step+'.png')});
+      await page.getByTestId('lesson-action').click();
+    }
+    await expect(page.getByTestId('maestro')).toHaveCount(0);
+    await expect(page.getByTestId('push-prompt')).toHaveCount(0);
+    await page.getByTestId('claim-free-chips').first().click();
+    await expect(page.getByTestId('push-prompt')).toBeVisible();
+    await page.getByTestId('push-dismiss').click();
+    await expect(page.getByTestId('wallet-chips').first()).toContainText('700');
+    await page.reload();
+    await expect(page.getByTestId('wallet-chips').first()).toContainText('700');
+    await page.getByRole('button',{name:/Profilo di MaestroTest/}).click();
+    for(const n of [0,1,2]) await page.getByTestId('delete-account-'+n).click();
+    await expect(page.getByTestId('consent-modal')).toBeVisible();
+  } finally { srv.shutdown(); }
+});
+
+test('discarded Joker is visibly locked',async ({page},info)=>{
+  test.skip(info.project.name !== 'iphone-16-landscape');
+  const game=createGame({seed:'locked',players:[{id:'opp',name:'Ada',isBot:true},{id:'human',name:'Tu'}]});
+  game.phase='DRAW';
+  game.currentTurnIndex=1;
+  const joker=game.stock.findIndex(c=>c.isJoker);
+  expect(joker).toBeGreaterThanOrEqual(0);
+  game.discard.push(...game.stock.splice(joker,1));
+  await page.addInitScript(saved=>localStorage.setItem('ramino-pokerato-store-v1',JSON.stringify({
+    version:2,state:{consent:{privacyPolicyVersion:'1.0',termsAcceptedAt:Date.now()},localGame:saved,soundOn:false}
+  })),game);
+  await page.goto('/');
+  await page.getByRole('button',{name:/Riprendi Mano/}).click();
+  await expect(page.locator('.discard-target')).toBeDisabled();
+  await expect(page.locator('.discard-target')).toContainText('⊘ Jolly');
 });

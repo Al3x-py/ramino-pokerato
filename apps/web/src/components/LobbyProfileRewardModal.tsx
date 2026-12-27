@@ -155,7 +155,7 @@ export function LobbyProfileRewardModal({
           >
             <div
               className={`lprm-progress-fill ${barTransition ? 'is-animated' : ''}`}
-              style={{ width: `${barPct}%` }}
+              style={{ width: '100%', transformOrigin: 'left', transform: `scaleX(${barPct / 100})` }}
             />
           </div>
         </section>

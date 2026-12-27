@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useGameStore } from '../store';
 import { CasinoChipIcon } from './CasinoChipIcon';
 
 export interface CasinoBankrollBarProps {
@@ -39,6 +40,7 @@ export function CasinoBankrollBar({
   isAdmin = false,
   onClaimFreeChips,
 }: CasinoBankrollBarProps) {
+  const highlight = useGameStore(st => st.bonusHighlight);
   const [now, setNow] = useState(() => Date.now());
 
   const elapsedMs = Math.max(0, now - lastFreeClaimAt);
@@ -81,6 +83,7 @@ export function CasinoBankrollBar({
         className={`bankroll-claim-btn ${ready ? 'ready' : 'cooling'}`}
         data-testid="claim-free-chips"
         disabled={!ready}
+        style={highlight && ready ? { outline: '3px solid #fff3a6', outlineOffset: 3, boxShadow: '0 0 18px #fbbf24' } : undefined}
         onClick={onClaimFreeChips}
       >
         {ready ? `+${freeBonusChips} 🎁` : `⏱ ${formatHHMMSS(remainingMs)}`}
