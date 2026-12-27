@@ -215,6 +215,7 @@ interface AppState {
   tutorHint: TutorSuggestion | null;
   rankedMode: boolean;
   buySecondsLeft: number;
+  buyDeadlineAt: number | null;
   toast: string | null;
   botActivity: BotActivity | null;
   lastTableAction: TableActionNotice | null;
@@ -272,7 +273,7 @@ interface AppState {
 
 const botCtxMap = new Map<string, BotContext>();
 let botStepTimer: ReturnType<typeof setTimeout> | null = null;
-let buyCountdownInterval: ReturnType<typeof setInterval> | null = null;
+let buyCountdownInterval: ReturnType<typeof setTimeout> | null = null;
 let actionNoticeTimer: ReturnType<typeof setTimeout> | null = null;
 let wsClient: WebSocket | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -356,7 +357,7 @@ function getOrCreateBotCtx(profile: BotProfile, seed: string): BotContext {
 
 function clearTimers() {
   if (botStepTimer) { clearTimeout(botStepTimer); botStepTimer = null; }
-  if (buyCountdownInterval) { clearInterval(buyCountdownInterval); buyCountdownInterval = null; }
+  if (buyCountdownInterval) { clearTimeout(buyCountdownInterval); buyCountdownInterval = null; }
 }
 
 export const useGameStore = create<AppState>()(
@@ -404,6 +405,7 @@ export const useGameStore = create<AppState>()(
       tutorHint: null,
       rankedMode: false,
       buySecondsLeft: 0,
+      buyDeadlineAt: null,
       toast: null,
       botActivity: null,
       lastTableAction: null,
@@ -682,7 +684,8 @@ export const useGameStore = create<AppState>()(
           },
           pendingMatch: null,
           botActivity: null,
-          buySecondsLeft: 0
+          buySecondsLeft: 0,
+          buyDeadlineAt: null
         });
       },
       confirmSingleMatchStart: () => {
@@ -810,6 +813,7 @@ export const useGameStore = create<AppState>()(
           isOnlineMatch: false,
           screen: 'TABLE',
           buySecondsLeft: 0,
+          buyDeadlineAt: null,
           botActivity: null,
           lastTableAction: null
         });
@@ -1221,7 +1225,9 @@ export const useGameStore = create<AppState>()(
         if (st.isOnlineMatch || !st.localGame || st.screen !== 'TABLE') return;
         const g = st.localGame;
         if (g.phase === 'HAND_END' || g.phase === 'MATCH_END') {
-          set({ buySecondsLeft: 0, botActivity: null });
+          if (st.buySecondsLeft !== 0 || st.buyDeadlineAt !== null || st.botActivity !== null) {
+            set({ buySecondsLeft: 0, buyDeadlineAt: null, botActivity: null });
+          }
           return;
         }
 
@@ -1260,26 +1266,24 @@ export const useGameStore = create<AppState>()(
           }
 
           if (humanCanBuy) {
-            let remaining = Math.max(1, g.rules.buyWindowMs / 1000);
-            set({ buySecondsLeft: Number(remaining.toFixed(1)), botActivity: null });
-            buyCountdownInterval = setInterval(() => {
-              remaining -= 0.1;
-              if (remaining <= 0) {
-                if (buyCountdownInterval) clearInterval(buyCountdownInterval);
-                set({ buySecondsLeft: 0 });
-                const cur = get().localGame;
-                if (cur && cur.phase === 'BUY_WINDOW') {
-                  get().dispatchGameAction({ type: 'PASS_BUY', playerId: 'human' });
-                }
-              } else {
-                set({ buySecondsLeft: Number(remaining.toFixed(1)) });
+            const windowMs = Math.max(1000, g.rules.buyWindowMs);
+            const deadline = Date.now() + windowMs;
+            set({ buySecondsLeft: Number((windowMs / 1000).toFixed(1)), buyDeadlineAt: deadline, botActivity: null });
+            buyCountdownInterval = setTimeout(() => {
+              buyCountdownInterval = null;
+              set({ buySecondsLeft: 0, buyDeadlineAt: null });
+              const cur = get().localGame;
+              if (cur && cur.phase === 'BUY_WINDOW') {
+                get().dispatchGameAction({ type: 'PASS_BUY', playerId: 'human' });
               }
-            }, 100);
+            }, windowMs);
             return;
           }
 
           if (humanIsNextTurn) {
-            set({ buySecondsLeft: 0, botActivity: null });
+            if (st.buySecondsLeft !== 0 || st.buyDeadlineAt !== null || st.botActivity !== null) {
+              set({ buySecondsLeft: 0, buyDeadlineAt: null, botActivity: null });
+            }
             return;
           }
 
@@ -1287,7 +1291,9 @@ export const useGameStore = create<AppState>()(
           const nextP = g.players.find((x) => x.id === bw.nextTurnPlayerId);
           const nextProfile = nextP?.botProfileId ? getBotById(nextP.botProfileId) ?? BOT_ROSTER[0]! : BOT_ROSTER[0]!;
           const delay = st.gamePace === 'FAST' ? 250 : 550;
-          set({ buySecondsLeft: 0, botActivity: null });
+          if (st.buySecondsLeft !== 0 || st.buyDeadlineAt !== null || st.botActivity !== null) {
+            set({ buySecondsLeft: 0, buyDeadlineAt: null, botActivity: null });
+          }
           botStepTimer = setTimeout(() => {
             const cur = get().localGame;
             if (!cur || cur.phase !== 'BUY_WINDOW') return;
@@ -1304,7 +1310,9 @@ export const useGameStore = create<AppState>()(
           return;
         }
 
-        set({ buySecondsLeft: 0 });
+        if (st.buySecondsLeft !== 0 || st.buyDeadlineAt !== null) {
+          set({ buySecondsLeft: 0, buyDeadlineAt: null });
+        }
         const current = g.players[g.currentTurnIndex]!;
         if (!current.isBot) {
           handIntroPending = false;

@@ -1,3 +1,4 @@
+import { memo, useCallback } from 'react';
 import type { PlayingCard, Suit } from '@ramino/shared';
 import { RANK_LABELS, SUIT_SYMBOLS } from '@ramino/engine';
 
@@ -16,7 +17,7 @@ function getSuitColor(suit: Suit | null, colorblind: boolean): string {
   return suit === 'H' || suit === 'D' ? '#dc2626' : '#111827';
 }
 
-export function CardView({
+export const CardView = memo(function CardView({
   card,
   selected = false,
   tutorHighlight = false,
@@ -26,10 +27,14 @@ export function CardView({
   meld = false,
   colorblind = true,
   onClick,
+  onCardClick,
   draggable = false,
   onDragStart,
+  onCardDragStart,
   onDragOver,
+  onCardDragOver,
   onDrop,
+  onCardDrop,
   staticFace = false,
   cardId, group, gap,
   dropIndicator,
@@ -44,15 +49,19 @@ export function CardView({
   meld?: boolean;
   colorblind?: boolean;
   onClick?: () => void;
+  onCardClick?: (cardId: string) => void;
   draggable?: boolean;
   onDragStart?: (e: React.DragEvent) => void;
+  onCardDragStart?: (cardId: string, e: React.DragEvent) => void;
   onDragOver?: (e: React.DragEvent) => void;
+  onCardDragOver?: (cardId: string, e: React.DragEvent) => void;
   staticFace?: boolean;
   cardId?: string;
   group?: number;
   gap?: boolean;
   dropIndicator?: 'before' | 'after';
   onDrop?: (e: React.DragEvent) => void;
+  onCardDrop?: (cardId: string, e: React.DragEvent) => void;
   style?: React.CSSProperties;
 }) {
   const rankText = card.isJoker ? '★' : card.rank ? RANK_LABELS[card.rank] : '?';
@@ -61,6 +70,26 @@ export function CardView({
   const label = card.isJoker
     ? 'Jolly'
     : `${rankText} di ${card.suit === 'H' ? 'Cuori' : card.suit === 'D' ? 'Quadri' : card.suit === 'C' ? 'Fiori' : 'Picche'}`;
+
+  const handleClick = useCallback(() => {
+    if (onCardClick && cardId) onCardClick(cardId);
+    else if (onClick) onClick();
+  }, [onCardClick, cardId, onClick]);
+
+  const handleDragStart = useCallback((e: React.DragEvent) => {
+    if (onCardDragStart && cardId) onCardDragStart(cardId, e);
+    else if (onDragStart) onDragStart(e);
+  }, [onCardDragStart, cardId, onDragStart]);
+
+  const handleDragOver = useCallback((e: React.DragEvent) => {
+    if (onCardDragOver && cardId) onCardDragOver(cardId, e);
+    else if (onDragOver) onDragOver(e);
+  }, [onCardDragOver, cardId, onDragOver]);
+
+  const handleDrop = useCallback((e: React.DragEvent) => {
+    if (onCardDrop && cardId) onCardDrop(cardId, e);
+    else if (onDrop) onDrop(e);
+  }, [onCardDrop, cardId, onDrop]);
 
   const Face = staticFace ? 'span' : 'button';
   return (
@@ -74,11 +103,11 @@ export function CardView({
       style={{ color, ...style }}
       aria-label={label}
       aria-pressed={staticFace ? undefined : selected}
-      onClick={onClick}
+      onClick={staticFace ? undefined : handleClick}
       draggable={draggable}
-      onDragStart={onDragStart}
-      onDragOver={onDragOver}
-      onDrop={onDrop}
+      onDragStart={draggable ? handleDragStart : undefined}
+      onDragOver={onCardDragOver || onDragOver ? handleDragOver : undefined}
+      onDrop={onCardDrop || onDrop ? handleDrop : undefined}
     >
       <span className="card-corner">
         <span>{rankText}</span>
@@ -96,9 +125,9 @@ export function CardView({
       )}
     </Face>
   );
-}
+});
 
-export function CardBack({
+export const CardBack = memo(function CardBack({
   style = 'royal',
   small = false,
   badge
@@ -110,7 +139,7 @@ export function CardBack({
   const src = style === 'royal' ? '/assets/card-back-royal.png' : '/assets/card-back-crimson.svg';
   return (
     <div className={`playing-card back ${small ? 'small' : ''}`} aria-hidden="true">
-      <img src={src} alt="" />
+      <img src={src} alt="" decoding="async" />
       {badge !== undefined && (
         <span
           style={{
@@ -131,4 +160,4 @@ export function CardBack({
       )}
     </div>
   );
-}
+});

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import {
   ArrowLeft,
   ArrowUpDown,
@@ -48,7 +49,7 @@ import { TableFlightLayer } from './TableFlightLayer';
 import './PokerSweep.css';
 
 // Keeps completed 4-card natural Pokers grouped compactly on the table with edge peeks behind the last card.
-function PokerStacksCluster({
+const PokerStacksCluster = memo(function PokerStacksCluster({
   melds,
   label,
   players,
@@ -97,7 +98,7 @@ function PokerStacksCluster({
       </div>
     </div>
   );
-}
+});
 
 type SeatSlot = 'north' | 'west' | 'east';
 
@@ -244,7 +245,7 @@ function getMeldExtensionHints(meld: TableMeld): string[] {
 /**
  * Sleek stacked mini-deck + numeric counter replacing wide 9-card opponent fan.
  */
-function OpponentMiniDeck({
+const OpponentMiniDeck = memo(function OpponentMiniDeck({
   count,
   cardBack,
   active
@@ -264,7 +265,24 @@ function OpponentMiniDeck({
       <span className="opp-mini-count">{count}</span>
     </div>
   );
-}
+});
+
+const BuyCountdown = memo(function BuyCountdown({ deadlineAt }: { deadlineAt: number | null }) {
+  const [sec, setSec] = useState(() =>
+    deadlineAt ? Math.max(0, (deadlineAt - Date.now()) / 1000) : 0
+  );
+  useEffect(() => {
+    if (!deadlineAt) {
+      setSec(0);
+      return;
+    }
+    const tick = () => setSec(Math.max(0, (deadlineAt - Date.now()) / 1000));
+    tick();
+    const id = window.setInterval(tick, 100);
+    return () => window.clearInterval(id);
+  }, [deadlineAt]);
+  return <>{sec.toFixed(1)}s</>;
+});
 
 function TurnClock({ ms, start }: { ms: number; start?: number }) {
   // Keep one clock mounted across all decisions of a bot turn. No store updates on animation frames.
@@ -291,7 +309,7 @@ function TurnClock({ ms, start }: { ms: number; start?: number }) {
   );
 }
 
-function OpponentSeat({
+const OpponentSeat = memo(function OpponentSeat({
   opp,
   position,
   active,
@@ -340,10 +358,50 @@ function OpponentSeat({
       </div>
     </div>
   );
-}
+});
 
 export function GameTable() {
-  const st = useGameStore();
+  const st = useGameStore(
+    useShallow((s) => ({
+      localGame: s.localGame,
+      onlineView: s.onlineView,
+      isOnlineMatch: s.isOnlineMatch,
+      locale: s.locale,
+      cardBack: s.cardBack,
+      colorblind: s.colorblind,
+      soundOn: s.soundOn,
+      hapticsOn: s.hapticsOn,
+      autoCoachEnabled: s.autoCoachEnabled,
+      rankedMode: s.rankedMode,
+      selectedIds: s.selectedIds,
+      groups: s.groups,
+      handOrder: s.handOrder,
+      tutorHint: s.tutorHint,
+      botActivity: s.botActivity,
+      lastTableAction: s.lastTableAction,
+      invalidAttempts: s.invalidAttempts,
+      unopenedTurns: s.unopenedTurns,
+      lastMatchReward: s.lastMatchReward,
+      activeMatchStake: s.activeMatchStake,
+      selectedTableId: s.wallet.selectedTableId,
+      buyDeadlineAt: s.buyDeadlineAt,
+      setPref: s.setPref,
+      setToast: s.setToast,
+      quitToLobby: s.quitToLobby,
+      dispatchGameAction: s.dispatchGameAction,
+      toggleCardSelect: s.toggleCardSelect,
+      reorderHand: s.reorderHand,
+      sortHand: s.sortHand,
+      groupSelection: s.groupSelection,
+      ungroup: s.ungroup,
+      dismissTutorHint: s.dismissTutorHint,
+      applyTutorSuggestion: s.applyTutorSuggestion,
+      stepBotsIfNeeded: s.stepBotsIfNeeded,
+      rematchSingleSameContract: s.rematchSingleSameContract,
+      startSingleMatchExtraction: s.startSingleMatchExtraction,
+      startOfflineMatch: s.startOfflineMatch
+    }))
+  );
   const { localGame, onlineView, isOnlineMatch } = st;
   const view = useMemo(() => isOnlineMatch ? onlineView : localGame ? getPlayerView(localGame, 'human') : null,
     [localGame, onlineView, isOnlineMatch]);
@@ -356,7 +414,21 @@ export function GameTable() {
   const [hoveredMeldId, setHoveredMeldId] = useState<string | null>(null);
   const [inspectedMeldId, setInspectedMeldId] = useState<string | null>(null);
   const [panoramic, setPanoramic] = useState(false);
-  const finger = useRef<{ id: string; x: number; y: number; scroll?: number; preview?: HTMLElement; frame?: number } | null>(null);
+  const finger = useRef<{
+    id: string;
+    x: number;
+    y: number;
+    scroll?: number;
+    preview?: HTMLElement;
+    frame?: number;
+    dragSet?: Set<string>;
+    cache?: {
+      handCards: Array<{ id: string; left: number; right: number; top: number; bottom: number }>;
+      melds: Array<{ id: string; left: number; right: number; top: number; bottom: number }>;
+      showcase: DOMRect | null;
+      discard: DOMRect | null;
+    };
+  } | null>(null);
   const suppressClick = useRef<string | null>(null);
   useEffect(() => () => {
     const drag = finger.current;
@@ -639,21 +711,24 @@ export function GameTable() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view?.handNumber]);
 
-  if (!view) return null;
+  const coachCardSet = useMemo(
+    () => new Set(liveSuggestion?.cardIds ?? (preTurnTip?.readyToOpen ? preTurnTip.cardIds : [])),
+    [liveSuggestion, preTurnTip]
+  );
+  const mustDrawNow = isMyTurn && (view?.phase === 'DRAW' || canClaimPriority);
+  const inPlayStep = isMyTurn && view?.phase === 'PLAY';
 
-  const t = UI_STRINGS[st.locale];
-  const isSingleMatch = Boolean(view.rules.isSingleMatch || view.totalHands === 1);
-  const contractMeta = CONTRACT_LABELS[view.contract];
-  const coachCardSet = new Set(liveSuggestion?.cardIds ?? (preTurnTip?.readyToOpen ? preTurnTip.cardIds : []));
-  const mustDrawNow = isMyTurn && (view.phase === 'DRAW' || canClaimPriority);
-  const inPlayStep = isMyTurn && view.phase === 'PLAY';
-
-  const dragIds = (id: string) => st.selectedIds.includes(id)
-    ? st.selectedIds : st.groups.find(group => group.includes(id)) ?? [id];
-  const moving = draggedCardId ? dragIds(draggedCardId) : [];
-  const compatibleDragMeldIds = (() => {
+  const dragIds = useCallback(
+    (id: string) =>
+      st.selectedIds.includes(id)
+        ? st.selectedIds
+        : st.groups.find((group) => group.includes(id)) ?? [id],
+    [st.selectedIds, st.groups]
+  );
+  const moving = useMemo(() => (draggedCardId ? dragIds(draggedCardId) : []), [draggedCardId, dragIds]);
+  const compatibleDragMeldIds = useMemo(() => {
     const out = new Set<string>();
-    if (!moving.length || !inPlayStep || !view.viewerHasOpened || lockedAfterOpen) return out;
+    if (!view || !moving.length || !inPlayStep || !view.viewerHasOpened || lockedAfterOpen) return out;
     const movingCards = orderedHand.filter((c) => moving.includes(c.id));
     if (movingCards.length !== moving.length) return out;
     for (const m of view.tableMelds) {
@@ -667,7 +742,60 @@ export function GameTable() {
       }
     }
     return out;
-  })();
+  }, [view, moving, inPlayStep, lockedAfterOpen, orderedHand, possibleSwaps]);
+
+  const toggleCardSelect = st.toggleCardSelect;
+  const reorderHandFn = st.reorderHand;
+
+  const handleCardClick = useCallback((id: string) => {
+    if (suppressClick.current !== id) toggleCardSelect(id);
+    suppressClick.current = null;
+  }, [toggleCardSelect]);
+
+  const handleCardDragStart = useCallback((id: string, e: React.DragEvent) => {
+    e.dataTransfer.setData('text/plain', id);
+    e.dataTransfer.effectAllowed = 'move';
+    const ids = dragIds(id);
+    if (ids.length > 1) {
+      const strip = (e.currentTarget as HTMLElement).parentElement!;
+      const preview = document.createElement('div');
+      preview.className = 'drag-preview';
+      preview.setAttribute('aria-hidden', 'true');
+      preview.dataset.count = String(ids.length);
+      for (const el of strip.querySelectorAll<HTMLElement>('[data-card-id]')) {
+        if (!ids.includes(el.dataset.cardId!) || preview.childElementCount >= 6) continue;
+        const copy = el.cloneNode(true) as HTMLElement;
+        copy.removeAttribute('data-card-id');
+        copy.tabIndex = -1;
+        copy.className = 'playing-card';
+        preview.appendChild(copy);
+      }
+      document.body.appendChild(preview);
+      preview.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0) translate(-50%, -95%) rotate(3deg)`;
+      e.dataTransfer.setDragImage(preview, preview.offsetWidth / 2, 60);
+      requestAnimationFrame(() => preview.remove());
+    }
+    setDraggedCardId(id);
+  }, [dragIds]);
+
+  const handleCardDragOver = useCallback((id: string, e: React.DragEvent) => {
+    e.preventDefault();
+    if (!draggedCardId) return;
+    const next = !moving.includes(id) ? id : null;
+    setReorderTargetId((prev) => (prev === next ? prev : next));
+  }, [draggedCardId, moving]);
+
+  const handleCardDrop = useCallback((id: string) => {
+    if (draggedCardId) reorderHandFn(draggedCardId, id);
+    setDraggedCardId(null);
+    setReorderTargetId(null);
+  }, [draggedCardId, reorderHandFn]);
+
+  if (!view) return null;
+
+  const t = UI_STRINGS[st.locale];
+  const isSingleMatch = Boolean(view.rules.isSingleMatch || view.totalHands === 1);
+  const contractMeta = CONTRACT_LABELS[view.contract];
   const inspectedMeld = inspectedMeldId
     ? view.tableMelds.find((m) => m.id === inspectedMeldId) ??
       (view.clearedMelds ?? []).find((m) => m.id === inspectedMeldId) ??
@@ -705,7 +833,14 @@ export function GameTable() {
     setHoveredMeldId(null);
     setReorderTargetId(null);
     if (!touch) return;
-    const target = document.elementFromPoint(touch.clientX, touch.clientY);
+    const x = touch.clientX;
+    const y = touch.clientY;
+    const hitCard = drag.cache?.handCards.find((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom);
+    if (hitCard) {
+      st.reorderHand(drag.id, hitCard.id);
+      return;
+    }
+    const target = document.elementFromPoint(x, y);
     const id = target?.closest<HTMLElement>('[data-card-id]')?.dataset.cardId;
     if (id) st.reorderHand(drag.id, id);
     else if (target?.closest('.melds-showcase')) dropOnTable(drag.id, target);
@@ -1075,7 +1210,7 @@ export function GameTable() {
             <div className="buy-banner-info">
               <div className="buy-banner-title">COMPRO {formatCard(view.buyWindow.card)}</div>
               <div className="buy-banner-meta">
-                +{view.rules.buyPenaltyCards} carta · {st.buySecondsLeft.toFixed(1)}s · {view.viewerBuysUsed}/{view.rules.maxBuysPerHand}
+                +{view.rules.buyPenaltyCards} carta · <BuyCountdown deadlineAt={st.buyDeadlineAt} /> · {view.viewerBuysUsed}/{view.rules.maxBuysPerHand}
               </div>
               {buyAdvice && (
                 <div className={`buy-banner-advice ${buyAdvice.kind === 'BUY' ? 'is-buy' : ''}`}>
@@ -1175,6 +1310,23 @@ export function GameTable() {
                 }
                 suppressClick.current = d.id;
                 d.preview = makePreview(d.id, e.currentTarget);
+                d.dragSet = new Set(dragIds(d.id));
+                const tableEl = tableRef.current;
+                d.cache = {
+                  handCards: Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[data-card-id]')).map((el) => {
+                    const r = el.getBoundingClientRect();
+                    return { id: el.dataset.cardId!, left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+                  }),
+                  melds: tableEl
+                    ? Array.from(tableEl.querySelectorAll<HTMLElement>('[data-meld-id]')).map((el) => {
+                        const r = el.getBoundingClientRect();
+                        return { id: el.dataset.meldId!, left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+                      })
+                    : [],
+                  showcase: showcaseRef.current?.getBoundingClientRect() ?? null,
+                  discard: tableEl?.querySelector('.discard-target')?.getBoundingClientRect() ?? null
+                };
+                d.preview.style.transform = `translate3d(${t.clientX}px, ${t.clientY}px, 0) translate(-50%, -95%) rotate(3deg)`;
                 setDraggedCardId(d.id);
               }
               // Once dragging, reuse the origin as the latest position for the next frame.
@@ -1184,12 +1336,28 @@ export function GameTable() {
               d.frame = requestAnimationFrame(() => {
                 d.frame = undefined;
                 if (finger.current !== d || !d.preview) return;
-                const under = document.elementFromPoint(d.x, d.y);
-                const mid = under?.closest<HTMLElement>('[data-meld-id]')?.dataset.meldId ?? null;
-                const cid = under?.closest<HTMLElement>('[data-card-id]')?.dataset.cardId ?? null;
-                d.preview.style.translate = `calc(${d.x}px - 50%) calc(${d.y}px - 95%)`;
-                setHoveredMeldId(mid);
-                setReorderTargetId(cid && !dragIds(d.id).includes(cid) ? cid : null);
+                d.preview.style.transform = `translate3d(${d.x}px, ${d.y}px, 0) translate(-50%, -95%) rotate(3deg)`;
+                // Zero-reflow hit testing against cached rects (avoids document.elementFromPoint layout thrash)
+                const cache = d.cache;
+                let mid: string | null = null;
+                let cid: string | null = null;
+                if (cache) {
+                  for (const m of cache.melds) {
+                    if (d.x >= m.left && d.x <= m.right && d.y >= m.top && d.y <= m.bottom) {
+                      mid = m.id;
+                      break;
+                    }
+                  }
+                  for (let i = cache.handCards.length - 1; i >= 0; i--) {
+                    const c = cache.handCards[i]!;
+                    if (d.x >= c.left && d.x <= c.right && d.y >= c.top && d.y <= c.bottom) {
+                      if (!d.dragSet?.has(c.id)) cid = c.id;
+                      break;
+                    }
+                  }
+                }
+                setHoveredMeldId((prev) => (prev === mid ? prev : mid));
+                setReorderTargetId((prev) => (prev === cid ? prev : cid));
               });
             }}
             onTouchCancel={() => finishTouch()}
@@ -1216,29 +1384,11 @@ export function GameTable() {
                   tutorHighlight={isCoachCard}
                   playableMeld={playableMeldCardSet.has(card.id)}
                   coachBadge={isCoachCard && !st.selectedIds.includes(card.id)}
-                  onClick={() => { if (suppressClick.current !== card.id) st.toggleCardSelect(card.id); suppressClick.current = null; }}
+                  onCardClick={handleCardClick}
                   draggable={!window.matchMedia('(pointer: coarse)').matches}
-                  onDragStart={e => {
-                    e.dataTransfer.setData('text/plain', card.id);
-                    e.dataTransfer.effectAllowed = 'move';
-                    if (dragIds(card.id).length > 1) {
-                      const preview = makePreview(card.id, e.currentTarget.parentElement!);
-                      preview.style.left = e.clientX + 'px';
-                      preview.style.top = e.clientY + 'px';
-                      e.dataTransfer.setDragImage(preview, preview.offsetWidth / 2, 60);
-                      requestAnimationFrame(() => preview.remove());
-                    }
-                    setDraggedCardId(card.id);
-                  }}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    if (draggedCardId) setReorderTargetId(!moving.includes(card.id) ? card.id : null);
-                  }}
-                  onDrop={() => {
-                    if (draggedCardId) st.reorderHand(draggedCardId, card.id);
-                    setDraggedCardId(null);
-                    setReorderTargetId(null);
-                  }}
+                  onCardDragStart={handleCardDragStart}
+                  onCardDragOver={handleCardDragOver}
+                  onCardDrop={handleCardDrop}
                 />
               );
             })}
@@ -1566,7 +1716,7 @@ export function GameTable() {
                   boxShadow: '0 4px 14px rgba(0, 0, 0, 0.24)'
                 }}
               >
-                {`🎁 +${getHandWinBonus(getCasinoTableById(st.activeMatchStake?.tableId ?? st.wallet.selectedTableId).entryFee, view.totalHands)} fiche bonus mano vinta!`}
+                {`🎁 +${getHandWinBonus(getCasinoTableById(st.activeMatchStake?.tableId ?? st.selectedTableId).entryFee, view.totalHands)} fiche bonus mano vinta!`}
               </div>
             )}
             <table className="score-table" style={{ marginBottom: '1rem' }}>

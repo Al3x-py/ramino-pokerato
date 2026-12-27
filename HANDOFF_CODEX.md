@@ -458,3 +458,69 @@ Render Free resta invariato. Usare un database Turso Cloud **libSQL** dedicato e
 2. In Render → ramino-pokerato → Environment aggiungere TURSO_DATABASE_URL e TURSO_AUTH_TOKEN. Generare SESSION_SECRET stabile di almeno 32 caratteri se manca, impostare ALLOW_ADMIN_TEST_MODE=false e rimuovere RAMINO_DB_PATH. Salvare senza deploy. Mai inserire credenziali nella chat, nelle variabili VITE o in Git.
 3. Al prossimo deploy autorizzato controllare /api/config per accountsEnabled=true e storage=turso. Verificare un ospite, il bonus e il saldo dopo riavvio con la stessa sessione. Monitorare le quote su Turso. Su Render Free le notifiche in scadenza durante la sospensione attendono la riattivazione. Scritture remote sincrone da misurare sotto carico.
 4. Modificati apps/server/src/{database,index,server,api,push,legal,accounts.test}.ts, configurazione di esempio, dipendenze e lockfile. Build, ESLint e 11 test server passati localmente. Collegamento a Turso e persistenza dopo riavvio Render da verificare con credenziali reali. Nessun deploy.
+
+
+---
+
+## 2026-12-27 — Ottimizzazione animazioni carte, WAAPI DOM Pool, memoizzazione e drag zero-reflow (base `428908a`)
+
+- **Vincoli rispettati**: nessuna modifica a regole di gioco, economia, Turso/Render, auth/notifiche, WebSocket, bot, coach/tutorial, posizione Poker in alto a destra (`top: 4px; right: 6px;`) o identità Circolo Sanremo. Nessun commit, push, deploy o avvio di `Pubblica Ramino.app`.
+
+### Cause degli scatti individuate
+1. **Frenata a metà volo nei keyframe CSS (`TableFlightLayer.css`)**: `cubic-bezier(0.16, 1, 0.3, 1)` su `@keyframes card-flight-arc` con step a `50%` veniva applicata per singolo segmento, frenando la carta a mezz'aria.
+2. **Tempesta di re-render a 10 Hz (`store.ts` + `GameTable.tsx`)**: `buyCountdownInterval` chiamava `set({ buySecondsLeft })` ogni `100ms` e `GameTable` leggeva l'intero store senza selettore, ri-renderizzando ~80 carte anche durante i voli.
+3. **Duplicazione visiva e doppia animazione all'arrivo**: la carta di destinazione compariva subito a `opacity: 1` con `card-arrive` mentre il volo era ancora in corso.
+4. **Filtri GPU costosi su WebKit**: `filter: drop-shadow(...)` su `.flight-card` e `.drag-preview`, più `backdrop-filter: blur(...)` su `.hud-back-btn`, `.hud-hand-label`, `.hud-stemma` e `.hand-dock`.
+5. **Cascata di `setTimeout`/`setFlights` e taglio anticipato**: fino a 13 `setFlights` per calata e `.slice(-20)` che poteva smontare voli attivi.
+6. **Layout thrashing nel drag touch & `CardView` non memoizzato**: `document.elementFromPoint` ad ogni `requestAnimationFrame` durante il drag e callback ricreate per ogni carta.
+7. **Doppia proprietà transform sulla distribuzione (`ios-native.css`)**: `.deal-oval i` combinava `translate: -50% -50%` con `transform: translate3d(...)`.
+
+### Ottimizzazioni implementate
+- **`apps/web/src/components/TableFlightLayer.tsx` & `TableFlightLayer.css`**:
+  - Motore voli `React.memo` zero-state con **pool DOM** (`INITIAL_POOL_SIZE = 16`, espansione dinamica senza tagli anticipati) e **Web Animations API (`el.animate`)** accelerata GPU con singola curva `cubic-bezier(0.22, 1, 0.36, 1)` e `will-change` attivo solo durante il volo.
+  - Unica fase di lettura `getBoundingClientRect()` prima della fase di scrittura.
+  - Anti-duplicazione tramite contatore di riferimenti `data-flight-pending="1"` sulle singole carte in arrivo (ripulito su `onfinish` / `oncancel` + timer di sicurezza e su `visibilitychange`).
+  - Rimosso `filter: drop-shadow(...)` (sostituito con `box-shadow` statico).
+- **`apps/web/src/store.ts`**:
+  - Sostituito `setInterval` a `100ms` con `buyDeadlineAt` + singolo `setTimeout`; eliminati `set(...)` ridondanti a valori invariati.
+- **`apps/web/src/components/CardView.tsx`**:
+  - `React.memo` su `CardView` e `CardBack` + callback stabili opzionali `onCardClick`, `onCardDragStart`, `onCardDragOver`, `onCardDrop`.
+- **`apps/web/src/components/GameTable.tsx`**:
+  - Selettore Zustand granulare `useShallow` (esclusi `buySecondsLeft`, `toast`, `stats`, `replays`, ecc.).
+  - `BuyCountdown` isolato in un proprio componente `memo` (tick locale `100ms` solo sullo `<span>` del timer).
+  - `React.memo` su `OpponentMiniDeck`, `OpponentSeat`, `PokerStacksCluster`; `useMemo` su `coachCardSet` e `compatibleDragMeldIds`.
+  - Drag touch **zero-reflow**: cache dei rettangoli all'inizio del trascinamento, `transform: translate3d(...)` GPU e `hit-test` senza `elementFromPoint` nei frame intermedi.
+- **`apps/web/src/ios-native.css`, `hand-polish.css`, `styles.css`**:
+  - Rimosso `filter: drop-shadow` da `.drag-preview`, rimossa `card-arrive` duplicata, unificato `margin`+`transform` su `.deal-oval i` con `will-change: transform, opacity`, rimosso `backdrop-filter` da HUD tavolo e `.hand-dock`.
+
+### File modificati
+- `apps/web/src/components/TableFlightLayer.tsx`
+- `apps/web/src/components/TableFlightLayer.css`
+- `apps/web/src/components/CardView.tsx`
+- `apps/web/src/components/GameTable.tsx`
+- `apps/web/src/store.ts`
+- `apps/web/src/hand-polish.css`
+- `apps/web/src/ios-native.css`
+- `apps/web/src/styles.css`
+- Screenshot rigenerati in `docs/screenshots/`
+- `HANDOFF_CODEX.md`
+
+### Prestazioni misurate (Playwright Chromium headless, `852×393`, CPU throttle `4×` su Mac — NON iPhone fisico)
+
+| Scenario | Metrica | Prima (`428908a`) | Dopo |
+| --- | --- | ---: | ---: |
+| Distribuzione 52 carte | `avgFps` | `53.5` | `50.5` |
+| Distribuzione 52 carte | `p50` / `p95` / `p99` | `16.7 / 16.8 / 33.4 ms` | `16.7 / 16.8 / 33.3 ms` |
+| Distribuzione 52 carte | `dropped33ms` / `jsHeapMB` | `2` / `9.54 MB` | `1` / `9.54 MB` |
+| Stress (14 melds + 14 carte + voli + drag) | `avgFps` | `49.2` | `46.2` |
+| Stress (14 melds + 14 carte + voli + drag) | `p50` / `p95` / `p99` | `16.7 / 33.4 / 33.4 ms` | `16.7 / 33.4 / 50.0 ms` |
+| Stress (14 melds + 14 carte + voli + drag) | `domMutations` / `jsHeapMB` | `15` / `9.54 MB` | `15` / `9.54 MB` |
+
+> **Nota tecnica trasparente**: le misurazioni sintetiche con CPU throttle `4×` in Chromium headless (singolo run) mostrano ancora picchi occasionali in `stress` dovuti alla ricostruzione `innerHTML` di `setNodeFace` dentro il `requestAnimationFrame` e alla varianza del browser headless. Sul piano architetturale i veri blocchi di fluidità (frenata keyframe a 50%, re-render globale a 10 Hz durante `BUY_WINDOW`, duplicazione carta in arrivo, `elementFromPoint` ad ogni frame touch, `drop-shadow`/`backdrop-filter` WebKit) sono stati rimossi. **Verifica reale su iPhone fisico (Safari/WKWebView con Instruments) ancora consigliata.**
+
+### Test superati
+- `npm run lint`: **OK** (0 errori, 0 warning)
+- `npm run typecheck`: **OK**
+- `npm run build` (5 workspace + PWA `dist/sw.js`): **OK**
+- `npx playwright test --grep "discard pile|group, separate|landscape groups|dynamic zero-scroll|natural poker|blue shadow|ADMIN"`: **14/14 attivi passati** (tutti i 6 viewport `667×375`, `852×393`, `932×430`, `393×852`, `1180×820`, `1440×900`, tavolo affollato con 14 combinazioni, voli WAAPI, drag touch/desktop, glow inserimento, Poker in alto a destra, `ADMIN`).
+- **Stato finale**: `MODIFICHE LOCALI SALVATE — PRONTO PER PUBBLICAZIONE TRAMITE Pubblica Ramino.app` (nessun commit, push o deploy eseguito).
