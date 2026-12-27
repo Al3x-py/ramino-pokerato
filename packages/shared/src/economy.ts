@@ -28,6 +28,7 @@ export interface CasinoTableConfig {
 export interface PlayerWalletState {
   chips: number;
   trophies: number;
+  xp: number;
   level: number;
   lastFreeClaimAt: number;
   selectedTableId: string;
@@ -52,10 +53,16 @@ export interface MatchRewardSummary {
   trophiesAwarded: number;
   newChips: number;
   newTrophies: number;
+  xpAwarded: number;
+  totalXp: number;
+  prevProgressPct: number;
+  newProgressPct: number;
+  currentLevelFloor: number;
+  nextLevelTrophies: number;
 }
 
-export const STARTING_CHIPS = 1000;
-export const FREE_BONUS_CHIPS = 500;
+export const STARTING_CHIPS = 400;
+export const FREE_BONUS_CHIPS = 300;
 export const FREE_BONUS_COOLDOWN_MS = 4 * 60 * 60 * 1000;
 export const MAX_PLAYER_LEVEL = 100;
 
@@ -70,11 +77,11 @@ export const CASINO_TABLES: readonly CasinoTableConfig[] = [
     chipColor: 'emerald',
     accent: '#34d399',
     minLevel: 1,
-    entryFee: 50,
-    tablePrize: 100,
+    entryFee: 200,
+    tablePrize: 280,
     winTrophies: 30,
     playTrophies: 8,
-    targetBotElo: 1120
+    targetBotElo: 1150
   },
   {
     id: 'venezia',
@@ -86,11 +93,11 @@ export const CASINO_TABLES: readonly CasinoTableConfig[] = [
     chipColor: 'sapphire',
     accent: '#38bdf8',
     minLevel: 3,
-    entryFee: 150,
-    tablePrize: 300,
-    winTrophies: 50,
-    playTrophies: 12,
-    targetBotElo: 1220
+    entryFee: 400,
+    tablePrize: 560,
+    winTrophies: 55,
+    playTrophies: 14,
+    targetBotElo: 1280
   },
   {
     id: 'milano',
@@ -102,26 +109,10 @@ export const CASINO_TABLES: readonly CasinoTableConfig[] = [
     chipColor: 'amber',
     accent: '#f59e0b',
     minLevel: 6,
-    entryFee: 400,
-    tablePrize: 800,
-    winTrophies: 80,
-    playTrophies: 18,
-    targetBotElo: 1320
-  },
-  {
-    id: 'amalfi',
-    nameIt: 'Amalfi Sunset Club',
-    nameEn: 'Amalfi Sunset Club',
-    subtitleIt: 'Alta posta',
-    subtitleEn: 'High stakes',
-    badge: '⛵',
-    chipColor: 'ruby',
-    accent: '#fb7185',
-    minLevel: 11,
-    entryFee: 1000,
-    tablePrize: 2000,
-    winTrophies: 120,
-    playTrophies: 25,
+    entryFee: 600,
+    tablePrize: 840,
+    winTrophies: 90,
+    playTrophies: 20,
     targetBotElo: 1420
   },
   {
@@ -133,44 +124,12 @@ export const CASINO_TABLES: readonly CasinoTableConfig[] = [
     badge: '🏔️',
     chipColor: 'amethyst',
     accent: '#a78bfa',
-    minLevel: 18,
-    entryFee: 2500,
-    tablePrize: 5000,
-    winTrophies: 175,
-    playTrophies: 35,
-    targetBotElo: 1520
-  },
-  {
-    id: 'vegas',
-    nameIt: 'Las Vegas Bellagio',
-    nameEn: 'Las Vegas Bellagio',
-    subtitleIt: 'Gran Casinò',
-    subtitleEn: 'Grand Casino',
-    badge: '🎰',
-    chipColor: 'crimson',
-    accent: '#f43f5e',
-    minLevel: 28,
-    entryFee: 6000,
-    tablePrize: 12000,
-    winTrophies: 240,
-    playTrophies: 50,
-    targetBotElo: 1620
-  },
-  {
-    id: 'macau',
-    nameIt: 'Macau Imperial',
-    nameEn: 'Macau Imperial',
-    subtitleIt: 'Sala Imperiale',
-    subtitleEn: 'Imperial room',
-    badge: '🐉',
-    chipColor: 'gold',
-    accent: '#eab308',
-    minLevel: 45,
-    entryFee: 15000,
-    tablePrize: 30000,
-    winTrophies: 340,
-    playTrophies: 70,
-    targetBotElo: 1730
+    minLevel: 12,
+    entryFee: 800,
+    tablePrize: 1120,
+    winTrophies: 140,
+    playTrophies: 30,
+    targetBotElo: 1580
   },
   {
     id: 'montecarlo',
@@ -181,18 +140,19 @@ export const CASINO_TABLES: readonly CasinoTableConfig[] = [
     badge: '👑',
     chipColor: 'obsidian',
     accent: '#fde047',
-    minLevel: 65,
-    entryFee: 50000,
-    tablePrize: 100000,
-    winTrophies: 500,
-    playTrophies: 100,
-    targetBotElo: 1850
+    minLevel: 20,
+    entryFee: 1000,
+    tablePrize: 1400,
+    winTrophies: 220,
+    playTrophies: 45,
+    targetBotElo: 1750
   }
 ];
 
 export const INITIAL_WALLET_STATE: PlayerWalletState = {
   chips: STARTING_CHIPS,
   trophies: 0,
+  xp: 0,
   level: 1,
   lastFreeClaimAt: 0,
   selectedTableId: 'sanremo',
@@ -300,6 +260,7 @@ export function normalizeWallet(
   return {
     chips: clampNonNegInt(input?.chips, INITIAL_WALLET_STATE.chips),
     trophies,
+    xp: clampNonNegInt(input?.xp, INITIAL_WALLET_STATE.xp),
     level: Math.max(derivedLevel, clampedInputLevel),
     lastFreeClaimAt: clampNonNegInt(
       input?.lastFreeClaimAt,
@@ -328,7 +289,9 @@ export function computeMatchSettlement(params: {
   closedInHand?: boolean;
 }): { wallet: PlayerWalletState; reward: MatchRewardSummary } {
   const table = getCasinoTableById(params.tableId);
-  const prevLevel = getLevelFromTrophies(params.wallet.trophies).level;
+  const prevInfo = getLevelFromTrophies(params.wallet.trophies);
+  const prevLevel = prevInfo.level;
+  const currentXp = params.wallet.xp ?? 0;
 
   if (params.wallet.lastSettledMatchId === params.matchId) {
     return {
@@ -348,7 +311,13 @@ export function computeMatchSettlement(params: {
         totalChipsAwarded: 0,
         trophiesAwarded: 0,
         newChips: params.wallet.chips,
-        newTrophies: params.wallet.trophies
+        newTrophies: params.wallet.trophies,
+        xpAwarded: 0,
+        totalXp: currentXp,
+        prevProgressPct: prevInfo.progressPct,
+        newProgressPct: prevInfo.progressPct,
+        currentLevelFloor: prevInfo.currentFloor,
+        nextLevelTrophies: prevInfo.nextThreshold
       }
     };
   }
@@ -375,14 +344,23 @@ export function computeMatchSettlement(params: {
   }
 
   const newTrophies = Math.max(0, params.wallet.trophies + trophiesAwarded);
-  const newLevel = getLevelFromTrophies(newTrophies).level;
+  const nextInfo = getLevelFromTrophies(newTrophies);
+  const newLevel = nextInfo.level;
   const newChips = Math.max(0, params.wallet.chips + totalChipsAwarded);
+
+  const tierIdx = Math.max(0, CASINO_TABLES.findIndex((t) => t.id === table.id));
+  const handsBonus = params.totalHands >= 8 ? 50 : params.totalHands >= 4 ? 25 : 0;
+  const xpAwarded = params.won
+    ? 120 + tierIdx * 25 + handsBonus + (params.closedInHand ? 40 : 0)
+    : 45 + tierIdx * 10 + Math.round(handsBonus * 0.5);
+  const totalXp = currentXp + xpAwarded;
 
   return {
     wallet: {
       ...params.wallet,
       chips: newChips,
       trophies: newTrophies,
+      xp: totalXp,
       level: newLevel,
       totalChipsWon: params.wallet.totalChipsWon + totalChipsAwarded,
       lastSettledMatchId: params.matchId
@@ -402,7 +380,13 @@ export function computeMatchSettlement(params: {
       totalChipsAwarded,
       trophiesAwarded,
       newChips,
-      newTrophies
+      newTrophies,
+      xpAwarded,
+      totalXp,
+      prevProgressPct: prevInfo.progressPct,
+      newProgressPct: nextInfo.progressPct,
+      currentLevelFloor: nextInfo.currentFloor,
+      nextLevelTrophies: nextInfo.nextThreshold
     }
   };
 }

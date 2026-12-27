@@ -1,13 +1,14 @@
 import { useEffect, type CSSProperties } from 'react';
-import { BarChart3, Gamepad2, Sliders, Bot, Trophy, Users } from 'lucide-react';
-import { getLeagueForElo, getLevelFromTrophies, getLevelWinBonus, UI_STRINGS } from '@ramino/shared';
+import { BarChart3, Gamepad2, Sliders, Trophy, Users } from 'lucide-react';
+import { FREE_BONUS_CHIPS, getLeagueForElo, getLevelFromTrophies, getLevelWinBonus, UI_STRINGS } from '@ramino/shared';
 import { useGameStore, type ScreenMode } from './store';
+import { useResponsiveCardScale } from './lib/useResponsiveCardScale';
+import { AuthOnboardingModal } from './components/AuthOnboardingModal';
 import { CasinoBankrollBar } from './components/CasinoBankrollBar';
 import { GameTable } from './components/GameTable';
 import { IosHints } from './components/IosHints';
 import { SingleExtractionView } from './components/SingleExtractionView';
 import {
-  BotsAndLeaderboardView,
   HomeLobbyView,
   OnlineView,
   RulesEditorView,
@@ -20,7 +21,6 @@ const NAV_ITEMS: Array<{ id: ScreenMode; key: string; fallback: string; icon: Re
   { id: 'LOBBY', key: 'play', fallback: 'Gioca', icon: <Gamepad2 size={15} /> },
   { id: 'ONLINE', key: 'online', fallback: 'Online', icon: <Users size={15} /> },
   { id: 'TOURNAMENT', key: 'tournament', fallback: 'Torneo', icon: <Trophy size={15} /> },
-  { id: 'BOTS', key: 'botsShort', fallback: '300 Bot', icon: <Bot size={15} /> },
   { id: 'RULES', key: 'rulesShort', fallback: 'Regole', icon: <Sliders size={15} /> },
   { id: 'STATS', key: 'statsShort', fallback: 'Stats', icon: <BarChart3 size={15} /> }
 ];
@@ -48,6 +48,7 @@ function Distribution({ players, size }: { players: number; size: number }) {
 
 export function App() {
   const st = useGameStore();
+  useResponsiveCardScale();
   const league = getLeagueForElo(st.offlineElo);
   const lvlInfo = getLevelFromTrophies(st.wallet.trophies);
   const lvlWinBonus = getLevelWinBonus(lvlInfo.level);
@@ -160,6 +161,7 @@ export function App() {
               progressPct={lvlInfo.progressPct}
               levelWinBonus={lvlWinBonus}
               lastFreeClaimAt={st.wallet.lastFreeClaimAt}
+              freeBonusChips={FREE_BONUS_CHIPS}
               onClaimFreeChips={st.claimFreeChips}
             />
           </div>
@@ -182,11 +184,18 @@ export function App() {
         {st.screen === 'LOBBY' && <HomeLobbyView />}
         {st.screen === 'ONLINE' && <OnlineView />}
         {st.screen === 'TOURNAMENT' && <TournamentView />}
-        {st.screen === 'BOTS' && <BotsAndLeaderboardView />}
         {st.screen === 'RULES' && <RulesEditorView />}
         {st.screen === 'STATS' && <StatsAndReplayView />}
         {st.screen === 'TUTORIAL' && <TutorialView />}
       </main>
+
+      <AuthOnboardingModal
+        open={st.accountModalOpen || (!st.account?.onboarded && !st.localGame && st.screen === 'LOBBY')}
+        initialAccount={st.account}
+        canClose={Boolean(st.account?.onboarded)}
+        onComplete={st.registerAccount}
+        onClose={() => st.setAccountModalOpen(false)}
+      />
 
       <IosHints screen={st.screen} />
 

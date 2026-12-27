@@ -12,15 +12,24 @@
   box-shadow: inset 0 1px #fff5d92b, 0 -3px 14px #efca821f;
 }
 .hand-dock .hand-cards-strip > .playing-card {
+  width: var(--smart-card-w, 64px);
+  height: var(--smart-card-h, 88px);
   border-radius: 7px;
   transition: transform 140ms ease-out;
+}
+.hand-dock .hand-cards-strip > .playing-card + .playing-card {
+  margin-left: var(--smart-card-overlap, -20px);
 }
 .hand-dock .playing-card:not(.joker) {
   background: linear-gradient(160deg,#fffefb,#fff9ec);
 }
-.hand-dock .playing-card:not(.selected,.tutor-highlight,[data-group],.joker) {
+.hand-dock .playing-card:not(.selected,.tutor-highlight,.playable-meld,[data-group],.joker) {
   border-color: #dbd3bd;
   box-shadow: -2px 1px 5px #03181544, 0 2px 2px #0318154d;
+}
+.hand-dock .hand-cards-strip > .playing-card.playable-meld:not(.selected) {
+  border-color: var(--sky, #38bdf8);
+  box-shadow: 0 0 0 2.5px var(--sky, #38bdf8), 0 0 18px rgba(56, 189, 248, 0.62);
 }
 .hand-dock .hand-cards-strip > .playing-card.selected {
   outline: 2px solid #53edbd;

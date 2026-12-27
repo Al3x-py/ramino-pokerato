@@ -46,4 +46,61 @@ describe('Authoritative Multiplayer Server', () => {
       inst.shutdown();
     }
   });
+
+  it('enforces unique usernames via /api/account/register and /api/account/check and frees old username on rename', async () => {
+    const inst = createRaminoServer();
+    await new Promise<void>((resolve) => inst.server.listen(0, '127.0.0.1', resolve));
+    const addr = inst.server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+    const base = `http://127.0.0.1:${port}`;
+
+    try {
+      const regRes = await fetch(`${base}/api/account/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: '  AlePoker  ', provider: 'guest', accountId: 'acc-1' })
+      });
+      expect(regRes.status).toBe(200);
+      const regBody = (await regRes.json()) as { ok: boolean; username: string; accountId: string };
+      expect(regBody).toEqual({ ok: true, username: 'AlePoker', provider: 'guest', accountId: 'acc-1' });
+
+      // Taken for another account (case-insensitive)
+      const chkOther = (await fetch(
+        `${base}/api/account/check?username=${encodeURIComponent('alepoker')}&accountId=acc-2`
+      ).then((r) => r.json())) as { available: boolean; normalized: string; reason?: string };
+      expect(chkOther).toEqual({ available: false, normalized: 'alepoker', reason: 'USERNAME_TAKEN' });
+
+      // Available for same account
+      const chkSame = (await fetch(
+        `${base}/api/account/check?username=${encodeURIComponent('alepoker')}&accountId=acc-1`
+      ).then((r) => r.json())) as { available: boolean; normalized: string; reason?: string };
+      expect(chkSame).toEqual({ available: true, normalized: 'alepoker' });
+
+      // Duplicate registration by another account returns 409 USERNAME_TAKEN
+      const dupRes = await fetch(`${base}/api/account/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'alepoker', provider: 'google', accountId: 'acc-2' })
+      });
+      expect(dupRes.status).toBe(409);
+      const dupBody = (await dupRes.json()) as { ok: boolean; code: string };
+      expect(dupBody.ok).toBe(false);
+      expect(dupBody.code).toBe('USERNAME_TAKEN');
+
+      // Same-account rename frees old username
+      const renameRes = await fetch(`${base}/api/account/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'ReRamino', provider: 'guest', accountId: 'acc-1' })
+      });
+      expect(renameRes.status).toBe(200);
+
+      const chkOld = (await fetch(
+        `${base}/api/account/check?username=AlePoker&accountId=acc-2`
+      ).then((r) => r.json())) as { available: boolean; normalized: string };
+      expect(chkOld).toEqual({ available: true, normalized: 'AlePoker' });
+    } finally {
+      inst.shutdown();
+    }
+  });
 });

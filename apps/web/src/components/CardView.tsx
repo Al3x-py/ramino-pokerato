@@ -20,6 +20,7 @@ export function CardView({
   card,
   selected = false,
   tutorHighlight = false,
+  playableMeld = false,
   coachBadge = false,
   small = false,
   meld = false,
@@ -36,6 +37,7 @@ export function CardView({
   card: PlayingCard;
   selected?: boolean;
   tutorHighlight?: boolean;
+  playableMeld?: boolean;
   coachBadge?: boolean;
   small?: boolean;
   meld?: boolean;
@@ -65,7 +67,7 @@ export function CardView({
       data-group={group}
       data-gap={gap || undefined}
       type={staticFace ? undefined : 'button'}
-      className={`playing-card ${small ? 'small' : ''} ${meld ? 'meld-card' : ''} ${card.isJoker ? 'joker' : ''} ${selected ? 'selected' : ''} ${tutorHighlight ? 'tutor-highlight' : ''}`}
+      className={`playing-card ${small ? 'small' : ''} ${meld ? 'meld-card' : ''} ${card.isJoker ? 'joker' : ''} ${selected ? 'selected' : ''} ${tutorHighlight ? 'tutor-highlight' : ''} ${playableMeld ? 'playable-meld' : ''}`}
       style={{ color, ...style }}
       aria-label={label}
       aria-pressed={staticFace ? undefined : selected}

@@ -122,6 +122,37 @@ export interface PersonalStats {
   dailyProgress: { date: string; plays: number; buys: number; opens: number };
 }
 
+export type AuthProvider = 'google' | 'apple' | 'guest';
+
+export interface PlayerAccount {
+  id: string;
+  username: string;
+  provider: AuthProvider;
+  createdAt: number;
+  onboarded: boolean;
+}
+
+const LOCAL_USERNAMES_KEY = 'ramino-usernames-v1';
+
+function readLocalUsernameRegistry(): Record<string, string> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(LOCAL_USERNAMES_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalUsernameRegistry(reg: Record<string, string>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LOCAL_USERNAMES_KEY, JSON.stringify(reg));
+  } catch {
+    // ignore quota errors
+  }
+}
+
 export interface OnlineState {
   connected: boolean;
   connecting?: boolean;
@@ -141,6 +172,8 @@ export interface OnlineState {
 interface AppState {
   screen: ScreenMode;
   playerName: string;
+  account: PlayerAccount | null;
+  accountModalOpen: boolean;
   offlineElo: number;
   onlineElo: number;
   locale: Locale;
@@ -186,6 +219,8 @@ interface AppState {
 
   // Actions
   setScreen: (s: ScreenMode) => void;
+  setAccountModalOpen: (open: boolean) => void;
+  registerAccount: (payload: { username: string; provider: AuthProvider }) => Promise<{ ok: boolean; error?: string }>;
   setPref: <K extends 'playerName' | 'locale' | 'theme' | 'colorblind' | 'soundOn' | 'hapticsOn' | 'cardBack' | 'difficulty' | 'tutorEnabled' | 'autoCoachEnabled' | 'gamePace'>(k: K, v: AppState[K]) => void;
   saveCustomRules: (rules: RulesConfig, saveAsPreset?: boolean) => void;
   refreshAdaptiveOpponents: (count?: number) => void;
@@ -320,6 +355,8 @@ export const useGameStore = create<AppState>()(
     (set, get) => ({
       screen: 'LOBBY',
       playerName: 'Giocatore',
+      account: null,
+      accountModalOpen: false,
       offlineElo: 1320,
       onlineElo: 1200,
       locale: 'it',
@@ -375,6 +412,64 @@ export const useGameStore = create<AppState>()(
       },
 
       setScreen: (s) => set({ screen: s }),
+
+      setAccountModalOpen: (open) => set({ accountModalOpen: open }),
+
+      registerAccount: async ({ username, provider }) => {
+        const clean = username.trim().replace(/\s+/g, ' ').slice(0, 20);
+        if (clean.length < 3) {
+          return { ok: false, error: 'Inserisci un username di almeno 3 caratteri.' };
+        }
+        const st = get();
+        const accountId = st.account?.id ?? `acc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+        const key = clean.toLowerCase();
+
+        // Check local registry first (works offline)
+        const reg = readLocalUsernameRegistry();
+        const existingLocal = reg[key];
+        if (existingLocal && existingLocal !== accountId) {
+          return { ok: false, error: 'Questo username è già in uso. Scegline un altro.' };
+        }
+
+        // Check server registry if online (graceful offline fallback)
+        if (typeof fetch !== 'undefined' && location.protocol !== 'file:' && location.protocol !== 'ramino:') {
+          try {
+            const res = await fetch('/api/account/register', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ username: clean, provider, accountId })
+            });
+            if (res.status === 409) {
+              const data = (await res.json().catch(() => ({}))) as { error?: string };
+              return { ok: false, error: data.error ?? 'Questo username è già in uso. Scegline un altro.' };
+            }
+          } catch {
+            // Offline or local dev without API server: rely on local uniqueness registry
+          }
+        }
+
+        // Free previous username belonging to this accountId
+        for (const [k, owner] of Object.entries(reg)) {
+          if (owner === accountId && k !== key) delete reg[k];
+        }
+        reg[key] = accountId;
+        writeLocalUsernameRegistry(reg);
+
+        const nextAccount: PlayerAccount = {
+          id: accountId,
+          username: clean,
+          provider,
+          createdAt: st.account?.createdAt ?? Date.now(),
+          onboarded: true
+        };
+        set({
+          account: nextAccount,
+          playerName: clean,
+          accountModalOpen: false
+        });
+        st.setToast(`Benvenuto al Club, ${clean}!`);
+        return { ok: true };
+      },
 
       setPref: (k, v) => {
         set({ [k]: v } as Partial<AppState>);
@@ -608,8 +703,15 @@ export const useGameStore = create<AppState>()(
         const { quick = false, playerCount, customRules, ranked = false, singleContract, seed: fixedSeed } = pending;
         clearTimers();
         const st = get();
-        const chosenIds = st.selectedBotIds.slice(0, Math.max(1, (playerCount ?? st.selectedBotIds.length + 1) - 1));
-        const bots = chosenIds.map((id) => getBotById(id)).filter((b): b is BotProfile => Boolean(b));
+        const activeTable = getCasinoTableById(st.activeMatchStake?.tableId ?? st.wallet.selectedTableId);
+        const neededBots = Math.max(1, (playerCount ?? 4) - 1);
+        const adaptiveElo = Math.round((st.offlineElo + activeTable.targetBotElo) / 2);
+        const bots = selectOpponents({
+          playerElo: adaptiveElo,
+          count: neededBots,
+          mode: 'ADAPTIVE',
+          seed: Date.now()
+        }).map((x) => x.bot);
         const rules = singleContract
           ? createSingleMatchRules(singleContract, customRules ?? st.customRules)
           : normalizeRules(
@@ -1539,6 +1641,7 @@ export const useGameStore = create<AppState>()(
       },
       partialize: (st) => ({
         playerName: st.playerName,
+        account: st.account,
         offlineElo: st.offlineElo,
         onlineElo: st.onlineElo,
         locale: st.locale,

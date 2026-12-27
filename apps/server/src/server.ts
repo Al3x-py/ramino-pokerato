@@ -153,6 +153,11 @@ export interface RaminoServerInstance {
 export function createRaminoServer(serveWeb?: (req: IncomingMessage, res: ServerResponse) => void): RaminoServerInstance {
   const rooms = new Map<string, Room>();
   const socketToRoom = new WeakMap<WebSocket, { room: Room; seatId: string }>();
+  const takenUsernames = new Map<string, string>();
+  const accountToUsername = new Map<string, string>();
+
+  const normalizeUsername = (raw: unknown): string =>
+    typeof raw === 'string' ? raw.trim().replace(/\s+/g, ' ').slice(0, 20) : '';
 
   const clearRoomTimers = (room: Room) => {
     if (room.buyTimer) { clearTimeout(room.buyTimer); room.buyTimer = null; }
@@ -480,6 +485,74 @@ export function createRaminoServer(serveWeb?: (req: IncomingMessage, res: Server
       const enhanced = await handleOptionalGeminiTutor(view, fallback);
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ...fallback, ...enhanced }));
+      return;
+    }
+
+    if (url.pathname === '/api/account/check' && req.method === 'GET') {
+      const normalized = normalizeUsername(url.searchParams.get('username'));
+      const accountId = (url.searchParams.get('accountId') ?? '').trim();
+      if (normalized.length < 3) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ available: false, normalized, reason: 'TOO_SHORT' }));
+        return;
+      }
+      const key = normalized.toLowerCase();
+      const existing = takenUsernames.get(key);
+      const available = !existing || existing === accountId;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          available,
+          normalized,
+          reason: existing && existing !== accountId ? 'USERNAME_TAKEN' : undefined
+        })
+      );
+      return;
+    }
+
+    if (url.pathname === '/api/account/register' && req.method === 'POST') {
+      const body = await safeJsonBody(req);
+      const normalized = normalizeUsername(body.username);
+      if (normalized.length < 3 || normalized.length > 20) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            code: 'INVALID_USERNAME',
+            error: 'Lo username deve avere tra 3 e 20 caratteri.'
+          })
+        );
+        return;
+      }
+      const accountId =
+        typeof body.accountId === 'string' && body.accountId.trim().length > 0
+          ? body.accountId.trim()
+          : randomUUID();
+      const provider =
+        typeof body.provider === 'string' && body.provider.trim().length > 0
+          ? body.provider.trim()
+          : 'guest';
+      const key = normalized.toLowerCase();
+      const existing = takenUsernames.get(key);
+      if (existing && existing !== accountId) {
+        res.writeHead(409, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: false,
+            code: 'USERNAME_TAKEN',
+            error: 'Questo username è già in uso. Scegline un altro.'
+          })
+        );
+        return;
+      }
+      const prevKey = accountToUsername.get(accountId);
+      if (prevKey && prevKey !== key) {
+        takenUsernames.delete(prevKey);
+      }
+      takenUsernames.set(key, accountId);
+      accountToUsername.set(accountId, key);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, username: normalized, provider, accountId }));
       return;
     }
 

@@ -31,11 +31,12 @@ const CONTRACT_EXAMPLES: Record<OpeningContract, Array<{ card: PlayingCard; gapB
     { card: exCard('ex-f-5', 8, 'H') }
   ],
   STRAIGHT_5: [
-    { card: exCard('ex-s-1', 6, 'S') },
-    { card: exCard('ex-s-2', 7, 'H') },
-    { card: exCard('ex-s-3', 8, 'D') },
-    { card: exCard('ex-s-4', 9, 'C') },
-    { card: exCard('ex-s-5', 10, 'S') }
+    { card: exCard('ex-s-1', 13, 'S') },
+    { card: exCard('ex-s-2', 13, 'H') },
+    { card: exCard('ex-s-3', 13, 'D') },
+    { card: exCard('ex-s-4', 4, 'C'), gapBefore: true },
+    { card: exCard('ex-s-5', 5, 'C') },
+    { card: exCard('ex-s-6', 6, 'C') }
   ],
   FOUR_OF_A_KIND: [
     { card: exCard('ex-pk-1', 14, 'S') },

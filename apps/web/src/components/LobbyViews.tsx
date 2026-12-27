@@ -4,12 +4,12 @@ import {
   Dices,
   RotateCcw,
   Play,
-  RefreshCw,
   Share2,
   Shield,
   Sliders,
   Sparkles,
   Trophy,
+  UserCheck,
   Users
 } from 'lucide-react';
 import {
@@ -17,20 +17,26 @@ import {
   ARCHETYPE_LABELS,
   CASINO_TABLES,
   CONTRACT_LABELS,
+  FREE_BONUS_CHIPS,
   getCasinoTableById,
   getLeagueForElo,
   getLevelFromTrophies,
   getLevelWinBonus,
   type BotArchetype,
-  type DifficultyMode,
   type RulesConfig
 } from '@ramino/shared';
 import { RULES_PRESETS } from '@ramino/engine';
-import { BOT_ROSTER, getBotById } from '@ramino/bots';
+import { BOT_ROSTER } from '@ramino/bots';
 import { useGameStore } from '../store';
 import { BotAvatar } from './BotAvatar';
 import { CasinoBankrollBar } from './CasinoBankrollBar';
 import { CasinoSaloonSelector } from './CasinoSaloonSelector';
+
+const PROVIDER_LABELS = {
+  google: 'Google',
+  apple: 'Apple',
+  guest: 'Ospite'
+} as const;
 
 export function HomeLobbyView() {
   const st = useGameStore();
@@ -38,9 +44,7 @@ export function HomeLobbyView() {
   const lvlInfo = getLevelFromTrophies(st.wallet.trophies);
   const lvlWinBonus = getLevelWinBonus(lvlInfo.level);
   const activeTable = getCasinoTableById(st.wallet.selectedTableId);
-  const selectedBots = st.selectedBotIds
-    .map((id) => getBotById(id))
-    .filter((b): b is NonNullable<typeof b> => Boolean(b));
+  const providerLabel = PROVIDER_LABELS[st.account?.provider ?? 'guest'];
 
   const today = new Date().toISOString().slice(0, 10);
   const daily = st.stats.dailyProgress.date === today ? st.stats.dailyProgress : { plays: 0, buys: 0, opens: 0 };
@@ -48,13 +52,19 @@ export function HomeLobbyView() {
   return (
     <div className="lobby-grid">
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-        {/* Hero */}
+        {/* Personalized Club Hero */}
         <section className="glass-panel hero-card">
           <div className="club-emblem" aria-hidden="true">♠</div>
-          <div className="hero-badges" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-            <span className="badge badge-gold">8 Aperture di Poker</span>
-            <span className="badge badge-emerald">Regola COMPRO! 7,5s</span>
-            <span className="badge badge-muted">v1.4 • Offline & Online</span>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="badge badge-gold"
+              style={{ cursor: 'pointer', padding: '0.24rem 0.65rem' }}
+              onClick={() => st.setAccountModalOpen(true)}
+            >
+              <UserCheck size={13} aria-hidden="true" /> {st.playerName} · {providerLabel}
+            </button>
+            <span className="badge badge-emerald">Lv. {lvlInfo.level} · {(st.wallet.xp ?? 0).toLocaleString('it-IT')} XP</span>
           </div>
           <h1 className="hero-title">Ramino Pokerato</h1>
           <div className="active-saloon-chip">
@@ -62,9 +72,6 @@ export function HomeLobbyView() {
             <span>· Ingresso <strong>{activeTable.entryFee.toLocaleString('it-IT')}</strong></span>
             <span>· Vincita <strong>{(activeTable.tablePrize + lvlWinBonus).toLocaleString('it-IT')}</strong></span>
           </div>
-          <p className="hero-subtitle">
-            Scegli la durata della partita e siediti al tavolo.
-          </p>
           <div className="cta-row game-modes">
             <button
               type="button"
@@ -110,6 +117,7 @@ export function HomeLobbyView() {
               progressPct={lvlInfo.progressPct}
               levelWinBonus={lvlWinBonus}
               lastFreeClaimAt={st.wallet.lastFreeClaimAt}
+              freeBonusChips={FREE_BONUS_CHIPS}
               onClaimFreeChips={st.claimFreeChips}
             />
           </div>
@@ -122,58 +130,6 @@ export function HomeLobbyView() {
             locale={st.locale}
             onSelectTable={st.selectCasinoTable}
           />
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.75rem', marginBottom: '0.55rem' }}>
-            <div>
-              <h2 style={{ margin: 0, fontSize: '0.98rem' }}>Avversari</h2>
-              <p style={{ margin: '0.1rem 0 0', fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                Abbinati ±150 ELO dal pool di 300 bot
-              </p>
-            </div>
-            <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
-              <select
-                aria-label="Difficoltà bot"
-                value={st.difficulty}
-                onChange={(e) => {
-                  st.setPref('difficulty', e.target.value as DifficultyMode);
-                  setTimeout(() => st.refreshAdaptiveOpponents(3), 0);
-                }}
-                className="btn btn-ghost"
-              >
-                <option value="ADAPTIVE">Adattiva</option>
-                <option value="EASY">Facile</option>
-                <option value="NORMAL">Normale</option>
-                <option value="HARD">Difficile</option>
-              </select>
-              <button type="button" className="btn btn-ghost" onClick={() => st.refreshAdaptiveOpponents(3)}>
-                <RefreshCw size={15} /> Cambia
-              </button>
-            </div>
-          </div>
-
-          <div className="opponent-row">
-            {selectedBots.map((bot) => {
-              const arch = ARCHETYPE_LABELS[bot.archetype];
-              const isChallenge = bot.elo >= st.offlineElo + 180;
-              return (
-                <article key={bot.id} className="bot-card">
-                  <div className="bot-card-head">
-                    <BotAvatar config={bot.avatar} name={bot.name} size={44} />
-                    <div style={{ minInlineSize: 0 }}>
-                      <strong style={{ display: 'block', fontSize: '0.92rem' }}>{bot.name}</strong>
-                      <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>{bot.city} • {st.botElos[bot.id]?.elo ?? bot.elo} ELO</span>
-                    </div>
-                  </div>
-                  <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
-                    <span className="badge badge-emerald" style={{ borderColor: arch.color, color: arch.color, background: 'rgba(255,255,255,0.06)' }}>
-                      {arch.it}
-                    </span>
-                    {isChallenge && <span className="badge badge-gold">⚔️ Sfida</span>}
-                  </div>
-                  <p style={{ margin: 0, fontSize: '0.76rem', color: 'var(--text-muted)' }}>{bot.bio}</p>
-                </article>
-              );
-            })}
-          </div>
         </section>
       </div>
 
@@ -258,7 +214,7 @@ export function OnlineView() {
       <section className="glass-panel" style={{ padding: '1.2rem' }}>
         <h2 style={{ margin: '0 0 0.5rem', color: '#fbbf24' }}><Users size={20} style={{ verticalAlign: 'middle' }} /> Multiplayer Online (2–4 Giocatori)</h2>
         <p style={{ margin: '0 0 1rem', fontSize: '0.86rem', color: 'var(--text-muted)' }}>
-          Server autoritativo con RNG lato server anti-cheat, riconnessione automatica e sostituzione bot se qualcuno abbandona.
+          Crea una stanza privata per invitare amici su WhatsApp oppure entra in un tavolo pubblico.
         </p>
 
         <div className="field" style={{ marginBottom: '0.85rem' }}>
@@ -745,7 +701,7 @@ export function StatsAndReplayView() {
 const TUTORIAL_STEPS = [
   {
     title: '1. Le 8 Mani Progressive di Poker',
-    body: 'Ogni partita completa dura 8 mani. Devi aprire esattamente con la combinazione della mano: Coppia (J-Q-K-A, semi diversi anche nelle coppie di Doppia Coppia e Full) → Doppia Coppia → Tris → Full → Scala → Poker → Scala Colore → Chiusura in mano. Nel turno in cui apri cali solo l’apertura e scarti; dal giro successivo puoi calare altre giocate o legare carte.'
+    body: 'Ogni partita completa dura 8 mani. Devi aprire esattamente con la combinazione della mano: Coppia (J-Q-K-A, semi diversi anche nelle coppie di Doppia Coppia e Full) → Doppia Coppia → Tris → Full → Scala 40 (almeno 40 punti) → Poker → Scala Colore (5 carte dello stesso seme) → Chiusura in mano. Nel turno in cui apri cali solo l’apertura e scarti; dal giro successivo puoi calare altre giocate o legare carte.'
   },
   {
     title: '2. La Regola "COMPRO!" fuori turno',

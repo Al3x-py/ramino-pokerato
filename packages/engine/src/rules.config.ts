@@ -30,9 +30,9 @@ export const DEFAULT_RULES: RulesConfig = {
   twoPairRequiresOneHonor: true,
   setsRequireDistinctSuits: true,
   pairsRequireDistinctSuits: true,
-  straight5RequiresSameSuit: false,
-  straight5Length: 5,
-  straight5Scala40Points: false,
+  straight5RequiresSameSuit: true,
+  straight5Length: 4,
+  straight5Scala40Points: true,
   maxJokersPerMeld: 1,
   allowJokerInOpening: false,
   allowJokerInStraightFlush: false,
@@ -64,12 +64,14 @@ export const RULES_PRESETS: RulesConfig[] = [
     name: 'Partita Veloce (4 Mani)',
     totalHands: 4,
     handContracts: QUICK_4_CONTRACTS,
+    straight5Scala40Points: true,
     buyWindowMs: 6000
   },
   {
     ...DEFAULT_RULES,
     id: 'torneo-hardcore',
     name: 'Torneo Hardcore (301)',
+    straight5Scala40Points: true,
     allowJokerInOpening: false,
     discardPickupBeforeOpenMustOpen: true,
     mustPlaySwappedJokerSameTurn: true,
@@ -85,7 +87,9 @@ export const RULES_PRESETS: RulesConfig[] = [
     name: 'Famiglia Amichevole',
     pairRequiresHonor: false,
     twoPairRequiresOneHonor: false,
+    straight5RequiresSameSuit: true,
     straight5Length: 4,
+    straight5Scala40Points: true,
     maxBuysPerHand: 4,
     closerBonus: -10
   }
@@ -104,6 +108,9 @@ export function normalizeRules(partial?: Partial<RulesConfig>): RulesConfig {
   merged.pairsRequireDistinctSuits = true;
   merged.allowJokerInOpening = false;
   merged.allowJokerInStraightFlush = false;
+  merged.straight5Length = 4;
+  merged.straight5RequiresSameSuit = true;
+  merged.straight5Scala40Points = true;
   merged.totalHands = merged.handContracts.length;
   merged.maxPlayers = Math.min(4, Math.max(2, Math.floor(merged.maxPlayers)));
   merged.buyPenaltyCards = merged.buyPenaltyCards === 2 ? 2 : 1;

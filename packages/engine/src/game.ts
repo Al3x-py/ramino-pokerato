@@ -84,6 +84,9 @@ export interface GameEventLog {
     | 'MATCH_END';
   playerId?: string;
   card?: PlayingCard;
+  cards?: PlayingCard[];
+  meldId?: string;
+  meldIds?: string[];
   detail?: string;
   handNumber: number;
 }
@@ -817,10 +820,13 @@ export function applyAction(
       currentPlayer.openingsSucceeded[state.handNumber] = true;
       state.pendingJokers = state.pendingJokers.filter((jid) => !usedIds.has(jid));
 
+      const createdIds: string[] = [];
       for (const vm of validated) {
         state.meldSeq += 1;
+        const newMeldId = `m-${state.handNumber}-${state.meldSeq}`;
+        createdIds.push(newMeldId);
         state.tableMelds.push({
-          id: `m-${state.handNumber}-${state.meldSeq}`,
+          id: newMeldId,
           ownerId: currentPlayer.id,
           kind: vm.kind,
           cards: vm.cards,
@@ -833,7 +839,10 @@ export function applyAction(
       pushEvent(state, {
         type: 'OPEN',
         playerId: currentPlayer.id,
-        detail: contract
+        detail: contract,
+        cards: validated.flatMap((v) => v.cards.map((s) => s.card)),
+        meldId: createdIds[0],
+        meldIds: createdIds
       });
 
       sweepCompletedPokers(state, currentPlayer.id);
@@ -871,8 +880,9 @@ export function applyAction(
       currentPlayer.hand = currentPlayer.hand.filter((c) => !seen.has(c.id));
       state.pendingJokers = state.pendingJokers.filter((jid) => !seen.has(jid));
       state.meldSeq += 1;
+      const newMeldId = `m-${state.handNumber}-${state.meldSeq}`;
       state.tableMelds.push({
-        id: `m-${state.handNumber}-${state.meldSeq}`,
+        id: newMeldId,
         ownerId: currentPlayer.id,
         kind: vm.kind,
         cards: vm.cards,
@@ -882,7 +892,9 @@ export function applyAction(
       pushEvent(state, {
         type: 'MELD',
         playerId: currentPlayer.id,
-        detail: vm.kind
+        detail: vm.kind,
+        cards: vm.cards.map((s) => s.card),
+        meldId: newMeldId
       });
 
       sweepCompletedPokers(state, currentPlayer.id);
@@ -930,7 +942,9 @@ export function applyAction(
       pushEvent(state, {
         type: 'ATTACH',
         playerId: currentPlayer.id,
-        card: cards[0]
+        card: cards[0],
+        cards: cards.slice(),
+        meldId: meld.id
       });
 
       sweepCompletedPokers(state, currentPlayer.id);
@@ -977,7 +991,9 @@ export function applyAction(
       pushEvent(state, {
         type: 'JOKER_SWAP',
         playerId: currentPlayer.id,
-        card: replacement
+        card: replacement,
+        cards: [replacement, jokerCard],
+        meldId: meld.id
       });
 
       sweepCompletedPokers(state, currentPlayer.id);

@@ -14,6 +14,7 @@ import {
   drawSingleMatchContract,
   explainContractError,
   findBestHandPartition,
+  findPlayableHandMeldCardIds,
   findPossibleOpenings,
   formatCard,
   getCurrentContract,
@@ -171,55 +172,63 @@ describe('All 8 Poker Opening Contracts', () => {
     expect(validateOpeningGroups('FULL_HOUSE', [pair, tris], DEFAULT_RULES)).not.toBeNull();
   });
 
-  it('Hand 5: STRAIGHT_5 handles mixed suits, Ace-low, Ace-high, forbids wrap K-A-2, and supports Scala 40 variant', () => {
-    // Mixed-suit 5 straight
-    expect(
-      validateOpeningGroups(
-        'STRAIGHT_5',
-        [[c('3', 3, 'S'), c('4', 4, 'H'), c('5', 5, 'D'), c('6', 6, 'C'), c('7', 7, 'S')]],
-        DEFAULT_RULES
-      )
-    ).not.toBeNull();
+  it('Hand 5: STRAIGHT_5 is Scala 40 by default (>= 40 pts natural melds, no Joker) across all presets and normalizeRules', () => {
+    expect(DEFAULT_RULES.straight5Scala40Points).toBe(true);
+    for (const preset of RULES_PRESETS) {
+      expect(preset.straight5Scala40Points).toBe(true);
+    }
+    expect(normalizeRules({ straight5Scala40Points: false }).straight5Scala40Points).toBe(true);
 
-    // Ace-low A-2-3-4-5
-    expect(
-      validateOpeningGroups(
-        'STRAIGHT_5',
-        [[c('a', 14, 'S'), c('2', 2, 'H'), c('3', 3, 'D'), c('4', 4, 'C'), c('5', 5, 'S')]],
-        DEFAULT_RULES
-      )
-    ).not.toBeNull();
-
-    // Ace-high 10-J-Q-K-A
-    expect(
-      validateOpeningGroups(
-        'STRAIGHT_5',
-        [[c('10', 10, 'S'), c('j', 11, 'H'), c('q', 12, 'D'), c('k', 13, 'C'), c('a', 14, 'S')]],
-        DEFAULT_RULES
-      )
-    ).not.toBeNull();
-
-    // Invalid wrap Q-K-A-2-3
-    expect(
-      validateOpeningGroups(
-        'STRAIGHT_5',
-        [[c('q', 12, 'S'), c('k', 13, 'H'), c('a', 14, 'D'), c('2', 2, 'C'), c('3', 3, 'S')]],
-        DEFAULT_RULES
-      )
-    ).toBeNull();
-
-    // Scala 40 variant (>= 40 pts from suited melds)
-    const scala40 = normalizeRules({ straight5Scala40Points: true });
+    // Valid melds summing to >= 40 pts (K♠ K♥ K♦ = 30 + 4♣ 5♣ 6♣ = 15 -> 45 pts)
     expect(
       validateOpeningGroups(
         'STRAIGHT_5',
         [
           [c('k1', 13, 'S'), c('k2', 13, 'H'), c('k3', 13, 'D')],
-          [c('10h', 10, 'H'), c('jh', 11, 'H'), c('qh', 12, 'H')]
+          [c('4c', 4, 'C'), c('5c', 5, 'C'), c('6c', 6, 'C')]
         ],
-        scala40
+        DEFAULT_RULES
       )
     ).not.toBeNull();
+
+    // Valid single 40-pt suited run (10♠ J♠ Q♠ K♠ = 40 pts)
+    expect(
+      validateOpeningGroups(
+        'STRAIGHT_5',
+        [[c('10s', 10, 'S'), c('js', 11, 'S'), c('qs', 12, 'S'), c('ks', 13, 'S')]],
+        DEFAULT_RULES
+      )
+    ).not.toBeNull();
+
+    // Reject < 40 pts (K♠ K♥ K♦ = 30 pts)
+    expect(
+      validateOpeningGroups(
+        'STRAIGHT_5',
+        [[c('k1', 13, 'S'), c('k2', 13, 'H'), c('k3', 13, 'D')]],
+        DEFAULT_RULES
+      )
+    ).toBeNull();
+
+    // Reject Jokers when allowJokerInOpening is false (even if >= 40 pts)
+    expect(
+      validateOpeningGroups(
+        'STRAIGHT_5',
+        [
+          [c('k1', 13, 'S'), c('k2', 13, 'H'), j()],
+          [c('4c', 4, 'C'), c('5c', 5, 'C'), c('6c', 6, 'C')]
+        ],
+        DEFAULT_RULES
+      )
+    ).toBeNull();
+
+    // Reject mixed-suit run in Scala 40 opening
+    expect(
+      validateOpeningGroups(
+        'STRAIGHT_5',
+        [[c('10s', 10, 'S'), c('jh', 11, 'H'), c('qd', 12, 'D'), c('kc', 13, 'C')]],
+        DEFAULT_RULES
+      )
+    ).toBeNull();
   });
 
   it('Hand 6: FOUR_OF_A_KIND requires 4 distinct suits', () => {
@@ -239,7 +248,7 @@ describe('All 8 Poker Opening Contracts', () => {
     ).toBeNull();
   });
 
-  it('Hand 7: STRAIGHT_FLUSH_5 requires same suit and forbids Joker by default', () => {
+  it('Hand 7: STRAIGHT_FLUSH_5 requires 5 consecutive cards of the same suit and forbids Joker', () => {
     expect(
       validateOpeningGroups(
         'STRAIGHT_FLUSH_5',
@@ -247,6 +256,24 @@ describe('All 8 Poker Opening Contracts', () => {
         DEFAULT_RULES
       )
     ).not.toBeNull();
+
+    // Reject 4-card suited straight
+    expect(
+      validateOpeningGroups(
+        'STRAIGHT_FLUSH_5',
+        [[c('5h', 5, 'H'), c('6h', 6, 'H'), c('7h', 7, 'H'), c('8h', 8, 'H')]],
+        DEFAULT_RULES
+      )
+    ).toBeNull();
+
+    // Reject 5-card mixed-suit straight
+    expect(
+      validateOpeningGroups(
+        'STRAIGHT_FLUSH_5',
+        [[c('5h', 5, 'H'), c('6s', 6, 'S'), c('7h', 7, 'H'), c('8h', 8, 'H'), c('9h', 9, 'H')]],
+        DEFAULT_RULES
+      )
+    ).toBeNull();
 
     // Reject joker by default
     expect(
@@ -1013,7 +1040,10 @@ describe('Single Match (Partita Singola v1.3)', () => {
         TWO_PAIR: [[c('q1', 12, 'S'), c('q2', 12, 'D')], [c('5a', 5, 'H'), c('5b', 5, 'C')]],
         THREE_OF_A_KIND: [[c('7a', 7, 'S'), c('7b', 7, 'H'), c('7c', 7, 'D')]],
         FULL_HOUSE: [[c('9a', 9, 'S'), c('9b', 9, 'H'), c('9c', 9, 'D')], [c('4a', 4, 'S'), c('4b', 4, 'C')]],
-        STRAIGHT_5: [[c('3s', 3, 'S'), c('4h', 4, 'H'), c('5d', 5, 'D'), c('6c', 6, 'C'), c('7s', 7, 'S')]],
+        STRAIGHT_5: [
+          [c('ks', 13, 'S'), c('kh', 13, 'H'), c('kd', 13, 'D')],
+          [c('4c', 4, 'C'), c('5c', 5, 'C'), c('6c', 6, 'C')]
+        ],
         FOUR_OF_A_KIND: [[c('a1', 14, 'S'), c('a2', 14, 'H'), c('a3', 14, 'D'), c('a4', 14, 'C')]],
         STRAIGHT_FLUSH_5: [[c('5h', 5, 'H'), c('6h', 6, 'H'), c('7h', 7, 'H'), c('8h', 8, 'H'), c('9h', 9, 'H')]],
         HAND_CLOSE: [[c('8s', 8, 'S'), c('8h', 8, 'H'), c('8d', 8, 'D')]]
@@ -1180,5 +1210,190 @@ describe('Completed natural Poker auto-sweep (v1.3.1)', () => {
     expect(swapped.state.tableMelds).toHaveLength(0);
     expect(swapped.state.clearedMelds).toHaveLength(1);
     expect(swapped.state.players[0]!.hand.some((card) => card.id === 'joker-9')).toBe(true);
+  });
+});
+
+describe('Event log card/meld metadata & findPlayableHandMeldCardIds', () => {
+  const lastEvent = (events: ReturnType<typeof createGame>['events'], type: string) =>
+    [...events].reverse().find((e) => e.type === type);
+
+  it('emits cards and meldId/meldIds on OPEN_HAND, PLAY_MELD, ATTACH_CARDS, REPLACE_JOKER and keeps DRAW_STOCK private', () => {
+    const g = createGame({
+      seed: 'event-metadata',
+      rules: normalizeRules({
+        ...createSingleMatchRules('TWO_PAIR'),
+        noExtraMeldsOnOpenTurn: false
+      }),
+      players: [
+        { id: 'p0', name: 'Ale' },
+        { id: 'p1', name: 'Marco', isBot: true }
+      ]
+    });
+
+    // DRAW_STOCK must remain strictly private (no card or cards)
+    g.currentTurnIndex = 0;
+    g.phase = 'DRAW';
+    const drawn = applyAction(g, { type: 'DRAW_STOCK', playerId: 'p0' });
+    expect(drawn.ok).toBe(true);
+    const drawEvent = lastEvent(drawn.state.events, 'DRAW_STOCK');
+    expect(drawEvent).toBeDefined();
+    expect(drawEvent?.card).toBeUndefined();
+    expect(drawEvent?.cards).toBeUndefined();
+
+    // OPEN_HAND with two pairs emits cards, meldId, and meldIds
+    const openState = drawn.state;
+    openState.players[0]!.hand = [
+      c('as', 14, 'S'),
+      c('ah', 14, 'H'),
+      c('5d', 5, 'D'),
+      c('5c', 5, 'C'),
+      c('7s', 7, 'S'),
+      c('7h', 7, 'H'),
+      c('7d', 7, 'D'),
+      c('7c', 7, 'C'),
+      c('9s', 9, 'S'),
+      c('9h', 9, 'H'),
+      j('joker-1'),
+      c('2d', 2, 'D')
+    ];
+
+    const opened = applyAction(openState, {
+      type: 'OPEN_HAND',
+      playerId: 'p0',
+      groups: [
+        ['as', 'ah'],
+        ['5d', '5c']
+      ]
+    });
+    expect(opened.ok).toBe(true);
+    const openEvent = lastEvent(opened.state.events, 'OPEN');
+    expect(openEvent?.meldIds).toHaveLength(2);
+    expect(openEvent?.meldId).toBe(openEvent?.meldIds?.[0]);
+    expect(openEvent?.cards?.map((card) => card.id)).toEqual(['as', 'ah', '5d', '5c']);
+
+    // PLAY_MELD emits cards and meldId
+    const melded = applyAction(opened.state, {
+      type: 'PLAY_MELD',
+      playerId: 'p0',
+      cardIds: ['9s', '9h', 'joker-1']
+    });
+    expect(melded.ok).toBe(true);
+    const meldEvent = lastEvent(melded.state.events, 'MELD');
+    expect(meldEvent?.meldId).toBe(melded.state.tableMelds[2]!.id);
+    expect(meldEvent?.cards?.map((card) => card.id)).toEqual(['9s', '9h', 'joker-1']);
+
+    // ATTACH_CARDS emits card, cards, and meldId
+    const targetPairId = opened.state.tableMelds[0]!.id;
+    melded.state.players[0]!.hand.push(c('ad', 14, 'D'), c('ac', 14, 'C'));
+    const attached = applyAction(melded.state, {
+      type: 'ATTACH_CARDS',
+      playerId: 'p0',
+      meldId: targetPairId,
+      cardIds: ['ad']
+    });
+    expect(attached.ok).toBe(true);
+    const attachEvent = lastEvent(attached.state.events, 'ATTACH');
+    expect(attachEvent?.meldId).toBe(targetPairId);
+    expect(attachEvent?.card?.id).toBe('ad');
+    expect(attachEvent?.cards?.map((card) => card.id)).toEqual(['ad']);
+
+    // REPLACE_JOKER emits card (replacement), cards ([replacement, joker]), and meldId
+    const jokerMeldId = melded.state.tableMelds[2]!.id;
+    attached.state.players[0]!.hand.push(c('9d', 9, 'D'));
+    const swapped = applyAction(attached.state, {
+      type: 'REPLACE_JOKER',
+      playerId: 'p0',
+      meldId: jokerMeldId,
+      jokerCardId: 'joker-1',
+      replacementCardId: '9d'
+    });
+    expect(swapped.ok).toBe(true);
+    const swapEvent = lastEvent(swapped.state.events, 'JOKER_SWAP');
+    expect(swapEvent?.meldId).toBe(jokerMeldId);
+    expect(swapEvent?.card?.id).toBe('9d');
+    expect(swapEvent?.cards?.map((card) => card.id)).toEqual(['9d', 'joker-1']);
+  });
+
+  it('findPlayableHandMeldCardIds highlights openings, respects natural rules and open-turn lock, and highlights multiple disjoint melds after opening', () => {
+    // Before opening: PAIR returns matching natural pair, excludes deadwood
+    const pairHand = [c('ks', 13, 'S'), c('kh', 13, 'H'), c('4c', 4, 'C')];
+    expect(
+      findPlayableHandMeldCardIds(pairHand, 'PAIR', false, false, DEFAULT_RULES).sort()
+    ).toEqual(['kh', 'ks']);
+
+    // Before opening: FULL_HOUSE returns matching 5 cards
+    const fullHand = [
+      c('qs', 12, 'S'),
+      c('qh', 12, 'H'),
+      c('qd', 12, 'D'),
+      c('6s', 6, 'S'),
+      c('6c', 6, 'C'),
+      c('2d', 2, 'D')
+    ];
+    expect(
+      findPlayableHandMeldCardIds(fullHand, 'FULL_HOUSE', false, false, DEFAULT_RULES).sort()
+    ).toEqual(['6c', '6s', 'qd', 'qh', 'qs']);
+
+    // Before opening: Joker-only opening returns [] under natural opening rules
+    const jokerOnlyOpening = [c('as', 14, 'S'), j('joker-a'), c('3c', 3, 'C')];
+    expect(
+      findPlayableHandMeldCardIds(jokerOnlyOpening, 'PAIR', false, false, DEFAULT_RULES)
+    ).toEqual([]);
+
+    // Before opening: STRAIGHT_5 (Scala 40) highlights melds >= 40 pts, rejects < 40 pts and Jokers
+    const scala40Ready = [
+      c('ks', 13, 'S'),
+      c('kh', 13, 'H'),
+      c('kd', 13, 'D'),
+      c('4c', 4, 'C'),
+      c('5c', 5, 'C'),
+      c('6c', 6, 'C'),
+      c('2d', 2, 'D')
+    ];
+    expect(
+      findPlayableHandMeldCardIds(scala40Ready, 'STRAIGHT_5', false, false, DEFAULT_RULES).sort()
+    ).toEqual(['4c', '5c', '6c', 'kd', 'kh', 'ks']);
+
+    const scala40Under40 = [c('ks', 13, 'S'), c('kh', 13, 'H'), c('kd', 13, 'D'), c('2d', 2, 'D')];
+    expect(
+      findPlayableHandMeldCardIds(scala40Under40, 'STRAIGHT_5', false, false, DEFAULT_RULES)
+    ).toEqual([]);
+
+    const scala40WithJoker = [
+      c('ks', 13, 'S'),
+      c('kh', 13, 'H'),
+      j('joker-s40'),
+      c('4c', 4, 'C'),
+      c('5c', 5, 'C'),
+      c('6c', 6, 'C')
+    ];
+    expect(
+      findPlayableHandMeldCardIds(scala40WithJoker, 'STRAIGHT_5', false, false, DEFAULT_RULES)
+    ).toEqual([]);
+
+    // Opening-turn lock: hasOpened=true, openedThisTurn=true, noExtraMeldsOnOpenTurn=true -> []
+    const multiMeldHand = [
+      c('ks', 13, 'S'),
+      c('kh', 13, 'H'),
+      c('kd', 13, 'D'),
+      c('4h', 4, 'H'),
+      c('5h', 5, 'H'),
+      c('6h', 6, 'H'),
+      c('9c', 9, 'C')
+    ];
+    expect(
+      findPlayableHandMeldCardIds(
+        multiMeldHand,
+        'PAIR',
+        true,
+        true,
+        normalizeRules({ noExtraMeldsOnOpenTurn: true })
+      )
+    ).toEqual([]);
+
+    // After opening (openedThisTurn=false): highlights ALL cards of disjoint Tris + Scala (6 IDs), excluding loose deadwood
+    expect(
+      findPlayableHandMeldCardIds(multiMeldHand, 'PAIR', true, false, DEFAULT_RULES).sort()
+    ).toEqual(['4h', '5h', '6h', 'kd', 'kh', 'ks']);
   });
 });

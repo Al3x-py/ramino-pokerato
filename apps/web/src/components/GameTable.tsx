@@ -22,6 +22,7 @@ import {
 import {
   buildPreTurnCoachTip,
   detectPlayerDifficulty,
+  findPlayableHandMeldCardIds,
   findPossibleAttachments,
   findPossibleJokerSwaps,
   findPossibleOpenings,
@@ -39,46 +40,62 @@ import { useGameStore } from '../store';
 import { haptic, playTone } from '../audio';
 import { BotAvatar } from './BotAvatar';
 import { CardBack, CardView, type CardBackStyle } from './CardView';
+import { MatchRewardCard } from './MatchRewardCard';
+import { TableFlightLayer } from './TableFlightLayer';
 
 import './PokerSweep.css';
 
-// The engine retires each natural poker immediately. Only delay its visual counter.
-function PokerSweep({ melds, label }: { melds: TableMeld[]; label: string }) {
-  // A resumed hand already includes earlier pokers. Show only new ones, in order.
-  const [retired, setRetired] = useState(melds.length);
-  const count = Math.min(retired, melds.length);
-  const current = melds[count];
-  const pendingId = current?.id;
-  useEffect(() => {
-    if (retired > count) {
-      setRetired(count); // turn reset
-      return;
-    }
-    if (pendingId === undefined) return;
-    const timeout = window.setTimeout(() => setRetired(count + 1), 2000);
-    return () => window.clearTimeout(timeout);
-  }, [count, retired, pendingId]);
-
-  return <>
-    {count > 0 && (
-      <div className="cleared-pokers-pill" data-testid="cleared-pokers-pill"
-        title={melds.slice(0, count).map(m => `Poker ${RANK_LABELS[m.cards[0]!.asRank as Rank]}`).join(', ')}>
-        {label}: {count}
+// Keeps completed 4-card natural Pokers grouped compactly on the table with edge peeks behind the last card.
+function PokerStacksCluster({
+  melds,
+  label,
+  players,
+  colorMap,
+  colorblind,
+  onInspect
+}: {
+  melds: TableMeld[];
+  label: string;
+  players: PublicPlayerView[];
+  colorMap: Map<string, string>;
+  colorblind: boolean;
+  onInspect: (meldId: string) => void;
+}) {
+  if (melds.length === 0) return null;
+  return (
+    <div className="poker-stacks-cluster" data-testid="poker-stacks-cluster" aria-label={`${label}: ${melds.length}`}>
+      <span className="poker-stacks-label" data-testid="cleared-pokers-pill">
+        {label}: {melds.length}
+      </span>
+      <div className="poker-stacks-row">
+        {melds.map((m) => {
+          const owner = players.find((p) => p.id === m.ownerId)?.name ?? '';
+          const ownerColor = colorMap.get(m.ownerId) ?? '#fbbf24';
+          const rankLbl = RANK_LABELS[(m.cards[0]?.asRank ?? 2) as Rank];
+          return (
+            <button
+              key={m.id}
+              type="button"
+              className="poker-stack-group"
+              data-testid="poker-stack"
+              data-poker-stack-id={m.id}
+              onClick={() => onInspect(m.id)}
+              aria-label={`Poker di ${rankLbl} di ${owner} (4 carte)`}
+              title={`${owner} · Poker di ${rankLbl}`}
+            >
+              <span className="meld-owner-pip" style={{ backgroundColor: ownerColor }} aria-hidden="true" />
+              <span className="poker-stack-cards">
+                {m.cards.map((slot) => (
+                  <CardView key={slot.card.id} card={slot.card} meld staticFace colorblind={colorblind} />
+                ))}
+              </span>
+              <span className="poker-stack-badge" aria-hidden="true">×{m.cards.length}</span>
+            </button>
+          );
+        })}
       </div>
-    )}
-    {current && (
-      <div key={current.id} className="poker-sweep" role="status" data-testid="poker-preview">
-        <strong>Poker</strong>
-        <div>
-          {current.cards.map(({ card, asRank, asSuit }) => (
-            <span key={card.id} className={asSuit === 'H' || asSuit === 'D' ? 'red-suit' : ''}>
-              {RANK_LABELS[asRank as Rank]}{asSuit && SUIT_SYMBOLS[asSuit]}
-            </span>
-          ))}
-        </div>
-      </div>
-    )}
-  </>;
+    </div>
+  );
 }
 
 type SeatSlot = 'north' | 'west' | 'east';
@@ -115,7 +132,9 @@ function solveMeldGrid(melds: readonly TableMeld[], boxW: number, boxH: number):
   const maxW =
     boxH < 230
       ? count <= 3 ? 56 : count <= 6 ? 45 : count <= 9 ? 38 : 32
-      : count <= 3 ? 72 : count <= 6 ? 58 : count <= 9 ? 48 : 42;
+      : boxW >= 800 && boxH >= 320
+        ? count <= 3 ? 86 : count <= 6 ? 68 : count <= 9 ? 54 : 46
+        : count <= 3 ? 72 : count <= 6 ? 58 : count <= 9 ? 48 : 42;
   const availW = Math.max(120, boxW - 10);
   const availH = Math.max(54, boxH - 8);
   const gap = boxH < 230 ? 4 : 7;
@@ -294,7 +313,7 @@ function OpponentSeat({
 }) {
   const bot = opp.botProfileId ? getBotById(opp.botProfileId) : undefined;
   return (
-    <div className={`oval-seat seat-${position} ${active ? 'active-turn' : ''}`}>
+    <div className={`oval-seat seat-${position} ${active ? 'active-turn' : ''}`} data-seat-id={opp.id}>
       <div className="seat-card">
         <div className="seat-card-top">
           <div className="clock-avatar">
@@ -328,6 +347,7 @@ export function GameTable() {
   const view = useMemo(() => isOnlineMatch ? onlineView : localGame ? getPlayerView(localGame, 'human') : null,
     [localGame, onlineView, isOnlineMatch]);
   const [scoreOpen, setScoreOpen] = useState(false);
+  const tableRef = useRef<HTMLDivElement>(null);
   const showcaseRef = useRef<HTMLDivElement>(null);
   const [showcaseBox, setShowcaseBox] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [draggedCardId, setDraggedCardId] = useState<string | null>(null);
@@ -374,7 +394,13 @@ export function GameTable() {
   // Auto-close inspected meld popover on hand end / removal
   useEffect(() => {
     if (!inspectedMeldId) return;
-    if (!view || view.phase === 'HAND_END' || view.phase === 'MATCH_END' || !view.tableMelds.some((m) => m.id === inspectedMeldId)) {
+    const exists = Boolean(
+      view && (
+        view.tableMelds.some((m) => m.id === inspectedMeldId) ||
+        (view.clearedMelds ?? []).some((m) => m.id === inspectedMeldId)
+      )
+    );
+    if (!view || view.phase === 'HAND_END' || view.phase === 'MATCH_END' || !exists) {
       setInspectedMeldId(null);
     }
   }, [view, inspectedMeldId]);
@@ -541,8 +567,24 @@ export function GameTable() {
 
   const meldLayout = useMemo(() => {
     if (!view) return { cardW: 54, cardH: 76, gap: 6, steps: [] as number[] };
-    return solveMeldGrid(view.tableMelds, showcaseBox.w, showcaseBox.h);
+    const pokerReserveH = (view.clearedMelds?.length ?? 0) > 0
+      ? (showcaseBox.h < 230 ? 46 : 60)
+      : 0;
+    return solveMeldGrid(view.tableMelds, showcaseBox.w, Math.max(48, showcaseBox.h - pokerReserveH));
   }, [view, showcaseBox.w, showcaseBox.h]);
+
+  const playableMeldCardSet = useMemo(() => {
+    if (!view || view.phase === 'HAND_END' || view.phase === 'MATCH_END') return new Set<string>();
+    return new Set(
+      findPlayableHandMeldCardIds(
+        view.viewerHand,
+        view.contract,
+        view.viewerHasOpened,
+        view.viewerOpenedThisTurn,
+        view.rules
+      )
+    );
+  }, [view]);
 
   // Mac keyboard shortcuts: Escape=Close zoom/panoramic, S=Sort, P=Pesca/Draw, C=Compro, Enter=Apri/Cala, Z=Undo
   useEffect(() => {
@@ -626,7 +668,11 @@ export function GameTable() {
     }
     return out;
   })();
-  const inspectedMeld = inspectedMeldId ? view.tableMelds.find((m) => m.id === inspectedMeldId) ?? null : null;
+  const inspectedMeld = inspectedMeldId
+    ? view.tableMelds.find((m) => m.id === inspectedMeldId) ??
+      (view.clearedMelds ?? []).find((m) => m.id === inspectedMeldId) ??
+      null
+    : null;
   const groupOf = (id?: string) => id ? st.groups.findIndex(g => g.includes(id)) : -1;
   const canSeparate = st.groups.some(g => g.some(id => st.selectedIds.includes(id)));
   const discardReady = inPlayStep && (draggedCardId ? moving.length === 1 : st.selectedIds.length === 1);
@@ -752,7 +798,7 @@ export function GameTable() {
     st.selectedIds.length === 1 ? view.viewerHand.find((c) => c.id === st.selectedIds[0]) : undefined;
 
   return (
-    <div className={`table-shell felt-surface ${panoramic ? 'panoramic' : ''}`}>
+    <div ref={tableRef} className={`table-shell felt-surface ${panoramic ? 'panoramic' : ''}`}>
       {/* Minimal Floating Table HUD (no bar) */}
       <header className="table-hud">
         <div className="hud-left">
@@ -885,12 +931,15 @@ export function GameTable() {
               {moving.length >= 2 && inPlayStep && !lockedAfterOpen && (
                 <div className="drop-caption">{view.viewerHasOpened ? 'Cala' : 'Apri'} · {moving.length} carte</div>
               )}
-              <PokerSweep
-                key={`${view.matchId}:${view.handNumber}`}
+              <PokerStacksCluster
                 melds={view.clearedMelds ?? []}
-                label={t.clearedPokersBadge ?? 'Poker ritirati'}
+                label="Poker"
+                players={view.players}
+                colorMap={playerColorMap}
+                colorblind={st.colorblind}
+                onInspect={(meldId) => setInspectedMeldId((cur) => (cur === meldId ? null : meldId))}
               />
-              {view.tableMelds.length === 0 ? !view.viewerHasOpened && (
+              {view.tableMelds.length === 0 ? (!view.viewerHasOpened && (view.clearedMelds?.length ?? 0) === 0 && (
                 <div className="melds-empty-hint">
                   <div className="contract-hint-pill">
                     <span>{st.locale === 'it' ? 'Per aprire' : 'To open'} · {st.locale === 'it' ? contractMeta.it : contractMeta.en}</span>
@@ -900,7 +949,7 @@ export function GameTable() {
                     )}
                   </div>
                 </div>
-              ) : (
+              )) : (
                 view.tableMelds.map((m, idx) => {
                   const owner = view.players.find((p) => p.id === m.ownerId)?.name ?? '';
                   const ownerColor = playerColorMap.get(m.ownerId) ?? '#fbbf24';
@@ -952,6 +1001,7 @@ export function GameTable() {
               <div className="pile-slot">
                 <button
                   type="button"
+                  data-flight-anchor="stock"
                   className={`pile-btn ${mustDrawNow ? 'pulse-gold' : ''}`}
                   aria-label={`Pesca dal mazzo (${view.stockCount} carte)`}
                   disabled={!mustDrawNow}
@@ -965,6 +1015,7 @@ export function GameTable() {
 
               <div className="pile-slot">
                 <button type="button"
+                  data-flight-anchor="discard"
                   className={`pile-btn discard-target ${mustDrawNow && view.discardTop ? 'pulse-gold' : ''} ${discardReady ? 'drop-ready' : ''}`}
                   aria-label={inPlayStep ? 'Scarta la carta selezionata' : 'Pesca dagli scarti'}
                   disabled={inPlayStep ? !discardReady : !mustDrawNow || !view.discardTop}
@@ -1037,8 +1088,16 @@ export function GameTable() {
         </div>
       )}
 
+      {/* Directional Card Flight Animations */}
+      <TableFlightLayer
+        view={view}
+        tableRef={tableRef}
+        cardBack={st.cardBack}
+        colorblind={st.colorblind}
+      />
+
       {/* Compact Player Hand Dock */}
-      <footer className={`hand-dock ${isMyTurn ? 'my-turn-active' : 'not-my-turn'}`}>
+      <footer data-flight-anchor="hand" className={`hand-dock ${isMyTurn ? 'my-turn-active' : 'not-my-turn'}`}>
         {/* Friendly Coach Bar (ONLY when Coach is ON) */}
         {!st.rankedMode && st.autoCoachEnabled && (st.tutorHint || proactiveCoach || liveSuggestion || preTurnTip) && (
           <div className={`coach-bar ${proactiveCoach?.urgency === 'critical' ? 'coach-critical' : isMyTurn ? 'coach-active' : ''}`} role="status">
@@ -1136,6 +1195,7 @@ export function GameTable() {
                   colorblind={st.colorblind}
                   selected={st.selectedIds.includes(card.id)}
                   tutorHighlight={isCoachCard}
+                  playableMeld={playableMeldCardSet.has(card.id)}
                   coachBadge={isCoachCard && !st.selectedIds.includes(card.id)}
                   onClick={() => { if (suppressClick.current !== card.id) st.toggleCardSelect(card.id); suppressClick.current = null; }}
                   draggable={!window.matchMedia('(pointer: coarse)').matches}
@@ -1310,7 +1370,7 @@ export function GameTable() {
               </tbody>
             </table>
             <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '0.8rem' }}>
-              Seed replay: <code>{view.seed}</code> • Chi ha meno punti vince!
+              Chi ha meno punti vince!
             </p>
           </div>
         </div>
@@ -1321,7 +1381,9 @@ export function GameTable() {
         const owner = view.players.find((p) => p.id === inspectedMeld.ownerId)?.name ?? '';
         const ownerColor = playerColorMap.get(inspectedMeld.ownerId) ?? '#fbbf24';
         const kindLbl = meldKindLabel(inspectedMeld.kind, inspectedMeld.cards.length);
-        const extHints = getMeldExtensionHints(inspectedMeld);
+        const extHints = (view.clearedMelds ?? []).some((m) => m.id === inspectedMeld.id)
+          ? []
+          : getMeldExtensionHints(inspectedMeld);
         const myAtts =
           inPlayStep && view.viewerHasOpened && !lockedAfterOpen
             ? possibleAttachments.filter((a) => a.meldId === inspectedMeld.id)
@@ -1446,34 +1508,12 @@ export function GameTable() {
                 : `Fine Mano ${view.lastHandSummary.handNumber}/${view.totalHands}`}
             </h2>
             {view.phase === 'MATCH_END' && st.lastMatchReward && st.lastMatchReward.matchId === view.matchId && (
-              <div
-                className={`match-reward-banner ${st.lastMatchReward.leveledUp ? 'leveled-up' : ''}`}
-                data-testid="match-reward-banner"
-              >
-                {st.lastMatchReward.won ? (
-                  <div className="match-reward-main">
-                    🪙 <strong>+{st.lastMatchReward.totalChipsAwarded.toLocaleString('it-IT')} Fiche</strong>
-                    <span className="match-reward-breakdown">
-                      ({st.lastMatchReward.tablePrize.toLocaleString('it-IT')} Tavolo + {st.lastMatchReward.levelBonus.toLocaleString('it-IT')} Bonus Lv.{st.lastMatchReward.prevLevel})
-                    </span>
-                    <span className="match-reward-trophies">
-                      · 🏆 +{st.lastMatchReward.trophiesAwarded} Trofei
-                    </span>
-                  </div>
-                ) : (
-                  <div className="match-reward-main">
-                    🏆 <strong>+{st.lastMatchReward.trophiesAwarded} Trofei esperienza</strong>
-                    <span className="match-reward-breakdown">
-                      · Livello {st.lastMatchReward.newLevel}/100
-                    </span>
-                  </div>
-                )}
-                {st.lastMatchReward.leveledUp && (
-                  <div className="match-reward-levelup">
-                    🎉 SALITO AL LIVELLO {st.lastMatchReward.newLevel}! Nuovo bonus vittoria: +{getLevelWinBonus(st.lastMatchReward.newLevel)} Fiche
-                  </div>
-                )}
-              </div>
+              <MatchRewardCard
+                reward={{
+                  ...st.lastMatchReward,
+                  nextLevelWinBonus: getLevelWinBonus(st.lastMatchReward.newLevel)
+                }}
+              />
             )}
             <p style={{ margin: '0 0 0.9rem', fontSize: '0.86rem', color: 'var(--text-muted)' }}>
               {view.lastHandSummary.closedInHand

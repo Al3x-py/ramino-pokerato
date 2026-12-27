@@ -26,10 +26,10 @@ export const CONTRACT_LABELS: Record<OpeningContract, { it: string; en: string; 
     descEn: '1 Set + 1 Pair of distinct ranks'
   },
   STRAIGHT_5: {
-    it: 'Scala (5 carte)',
-    en: 'Straight (5 cards)',
-    descIt: '5 carte consecutive (qualsiasi seme)',
-    descEn: '5 consecutive cards (any suit)'
+    it: 'Scala 40',
+    en: 'Scala 40 (40 pts)',
+    descIt: 'Combinazioni valide (tris/scale dello stesso seme) per almeno 40 punti (senza Jolly)',
+    descEn: 'Valid sets/suited runs totaling at least 40 points (no Joker)'
   },
   FOUR_OF_A_KIND: {
     it: 'Poker',
@@ -38,8 +38,8 @@ export const CONTRACT_LABELS: Record<OpeningContract, { it: string; en: string; 
     descEn: '4 cards of same rank, 4 distinct suits'
   },
   STRAIGHT_FLUSH_5: {
-    it: 'Scala Colore',
-    en: 'Straight Flush',
+    it: 'Scala Colore (5 carte)',
+    en: 'Straight Flush (5 cards)',
     descIt: '5 carte consecutive dello stesso seme (senza Jolly)',
     descEn: '5 consecutive suited cards (no Joker)'
   },
@@ -103,8 +103,8 @@ export const UI_STRINGS: Record<Locale, Record<string, string>> = {
     waitingTurn: 'Turno di',
     cardsDealt: 'Carte distribuite: guarda bene la tua mano!',
     buysLabel: 'Acquisti',
-    clearedPokersBadge: 'Poker ritirati',
-    pokerClearedNotice: 'Poker completato e ritirato dal tavolo',
+    clearedPokersBadge: 'Poker',
+    pokerClearedNotice: 'Poker completato e raggruppato sul tavolo',
     chips: 'Fiches',
     freeBonusReady: 'Bonus Gratis +500',
     freeBonusWait: 'Prossimo bonus tra',
@@ -153,8 +153,8 @@ export const UI_STRINGS: Record<Locale, Record<string, string>> = {
     waitingTurn: 'Turn:',
     cardsDealt: 'Cards dealt: check your hand!',
     buysLabel: 'Buys',
-    clearedPokersBadge: 'Cleared Pokers',
-    pokerClearedNotice: 'Poker completed and cleared from table',
+    clearedPokersBadge: 'Pokers',
+    pokerClearedNotice: 'Poker completed and grouped on table',
     chips: 'Chips',
     freeBonusReady: 'Free Bonus +500',
     freeBonusWait: 'Next bonus in',

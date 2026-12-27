@@ -5,25 +5,35 @@ import { join } from 'node:path';
 const SHOTS_DIR = process.env.SHOTS_DIR ?? join(process.cwd(), 'docs', 'screenshots');
 mkdirSync(SHOTS_DIR, { recursive: true });
 
+async function seedAccount(page: import('@playwright/test').Page, username = 'AleClub') {
+  await page.addInitScript((name) => {
+    if (!localStorage.getItem('ramino-pokerato-store-v1')) {
+      localStorage.setItem('ramino-pokerato-store-v1', JSON.stringify({
+        version: 2,
+        state: {
+          playerName: name,
+          account: { id: 'acc-test-1', username: name, provider: 'guest', createdAt: Date.now(), onboarded: true }
+        }
+      }));
+    }
+  }, username);
+}
+
 test('full Ramino Pokerato flow and screenshots', async ({ page }, testInfo) => {
   const name = testInfo.project.name;
   const isMobile = name !== 'macbook-pro';
   const prefix = name === 'iphone-15' ? 'iphone' : name === 'iphone-16-landscape' ? 'iphone-landscape' : 'mac';
 
+  await seedAccount(page);
   await page.goto('/');
   await expect(page.locator('#boot')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: /^Ramino Pokerato$/i })).toBeVisible();
+  // Verify 300 Bot tab is removed from navigation
+  await expect(page.getByRole('button', { name: /300 Bot/i })).toHaveCount(0);
   if (name === 'iphone-16-landscape') {
     await expect(page.getByRole('button', { name: /Partita Veloce/ })).toBeInViewport({ ratio: 1 });
   }
   await page.screenshot({ path: join(SHOTS_DIR, `${prefix}-lobby.png`), fullPage: false });
-
-  // Browse 300 bots view
-  await page.getByRole('button', { name: /300 Bot/i }).click();
-  await expect(page.getByText(/300 Bot Unici/i)).toBeVisible();
-  if (!isMobile) {
-    await page.screenshot({ path: join(SHOTS_DIR, `${prefix}-bots.png`), fullPage: false });
-  }
 
   // Return to Lobby and start 8-hand game
   await page.getByRole('button', { name: /Gioca/i }).first().click();
@@ -214,6 +224,7 @@ import type { TableMeld, Suit, Rank } from '@ramino/shared';
 test('single match extraction, persistence, HUD indicator, end summary, rematch & new draw', async ({ page }, info) => {
   test.skip(info.project.name !== 'iphone-16-landscape');
 
+  await seedAccount(page);
   await page.goto('/');
   await page.getByRole('button', { name: /Partita Singola/i }).click();
   await expect(page.getByText('PARTITA SINGOLA')).toBeVisible();
@@ -479,7 +490,14 @@ test('shows cleared Pokers pill when natural 4-card Pokers are swept off the tab
   }, game);
   await page.goto('/');
   await page.getByRole('button', { name: /Riprendi Mano/i }).click();
-  await expect(page.getByTestId('cleared-pokers-pill')).toContainText('Poker ritirati: 1');
+  await expect(page.getByTestId('poker-stacks-cluster')).toBeVisible();
+  await expect(page.getByTestId('cleared-pokers-pill')).toContainText('Poker: 1');
+  const stack = page.getByTestId('poker-stack').first();
+  await expect(stack.locator('.playing-card')).toHaveCount(4);
+  await stack.click();
+  await expect(page.getByRole('dialog', { name: /Dettaglio combinazione/i })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: /Dettaglio combinazione/i }).locator('.playing-card')).toHaveCount(4);
+  await page.keyboard.press('Escape');
 });
 
 test('creates and joins a private room via live WebSocket server', async ({ page }, info) => {
@@ -501,6 +519,7 @@ test('creates and joins a private room via live WebSocket server', async ({ page
       });
       ws.onClose(() => upstream.close());
     });
+    await seedAccount(page);
     await page.goto('/');
     await page.getByRole('button', { name: /^Online$/i }).click();
     await expect(page.getByText(/Come creare una stanza privata/i)).toBeVisible();
@@ -516,6 +535,7 @@ test('iOS follows real orientation without horizontal lobby overflow', async ({ 
   test.skip(info.project.name !== 'macbook-pro');
   const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true });
   const page = await ctx.newPage();
+  await seedAccount(page);
   await page.goto('/');
   await expect(page.getByRole('heading', { name: /^Ramino Pokerato$/i })).toBeVisible();
   await page.addStyleTag({ content: '@media (orientation:landscape) {#root {--sa-left:44px;--sa-right:44px;--sa-bottom:21px}}' });
@@ -533,21 +553,31 @@ test('iOS follows real orientation without horizontal lobby overflow', async ({ 
 
 test('casino chips economy: 4h free bonus, locked salons, entry fee, level win bonus & level-up', async ({ page }, info) => {
   test.skip(info.project.name !== 'macbook-pro');
+  await page.evaluate(() => {}).catch(() => {});
   await page.goto('/');
-  // Starts with 1.000 chips & Lv.1
-  await expect(page.getByTestId('wallet-chips').first()).toContainText(/1\.?000/);
+  await page.getByTestId('auth-username-input').fill('EconPlayer');
+  await page.getByTestId('auth-submit-btn').click();
+  await expect(page.getByTestId('auth-onboarding-modal')).toHaveCount(0);
+  // Starts with 400 chips & Lv.1
+  await expect(page.getByTestId('wallet-chips').first()).toContainText(/\b400\b/);
   await expect(page.getByTestId('wallet-level').first()).toContainText('Lv. 1');
 
-  // Claim +500 4-hour free bonus -> 1.500 and cooldown timer appears
+  // Claim +300 4-hour free bonus -> 700 and cooldown timer appears
   await page.getByTestId('claim-free-chips').first().click();
-  await expect(page.getByTestId('wallet-chips').first()).toContainText(/1\.?500/);
+  await expect(page.getByTestId('wallet-chips').first()).toContainText(/\b700\b/);
   await expect(page.getByTestId('claim-free-chips').first()).toBeDisabled();
   await expect(page.getByTestId('claim-free-chips').first()).toContainText(/03:59/);
+
+  // Exactly 5 casino tables
+  await expect(page.locator('[data-testid^="saloon-card-"]')).toHaveCount(5);
+  for (const id of ['sanremo', 'venezia', 'milano', 'cortina', 'montecarlo']) {
+    await expect(page.getByTestId(`saloon-card-${id}`)).toBeVisible();
+  }
 
   // Higher-level salon is locked
   await expect(page.getByTestId('saloon-card-venezia')).toContainText(/Livello 3/i);
 
-  // Inject near-win Single Match on Sanremo (entry 50 already paid -> 1450 chips)
+  // Inject near-win Single Match on Sanremo (entry 200 already paid -> 500 chips)
   const rules = createSingleMatchRules('FULL_HOUSE');
   const game = createGame({
     seed: 'econ-win-test',
@@ -565,18 +595,20 @@ test('casino chips economy: 4h free bonus, locked salons, entry fee, level win b
     version: 2,
     state: {
       localGame: saved,
+      account: { id: 'acc-econ-1', username: 'EconPlayer', provider: 'guest', createdAt: Date.now(), onboarded: true },
+      playerName: 'EconPlayer',
       handOrder: saved.players[1]!.hand.map((c: { id: string }) => c.id),
       autoCoachEnabled: false,
       soundOn: false,
-      activeMatchStake: { tableId: 'sanremo', entryFee: 50, matchId: saved.matchId },
+      activeMatchStake: { tableId: 'sanremo', entryFee: 200, matchId: saved.matchId },
       wallet: {
-        chips: 1450,
+        chips: 500,
         trophies: 0,
         level: 1,
         lastFreeClaimAt: Date.now(),
         selectedTableId: 'sanremo',
         totalChipsWon: 0,
-        totalChipsSpent: 50,
+        totalChipsSpent: 200,
         lastSettledMatchId: null
       }
     }
@@ -594,18 +626,19 @@ test('casino chips economy: 4h free bonus, locked salons, entry fee, level win b
 
   const rewardBanner = page.getByTestId('match-reward-banner');
   await expect(rewardBanner).toBeVisible();
-  await expect(rewardBanner).toContainText('+200 Fiche');
-  await expect(rewardBanner).toContainText('100 Tavolo + 100 Bonus Lv.1');
-  await expect(rewardBanner).toContainText('+45 Trofei');
+  await expect(rewardBanner).toContainText(/380/);
+  await expect(rewardBanner).toContainText(/XP/i);
+  await expect(rewardBanner).toContainText(/45/);
   await expect(rewardBanner).toContainText('SALITO AL LIVELLO 2');
+  await expect(page.getByTestId('level-progress-bar')).toBeVisible();
 
   // Return to lobby and confirm updated persisted chips & level
   await page.getByRole('dialog', { name: 'Riepilogo mano' }).getByRole('button', { name: 'Torna alla lobby' }).click();
-  await expect(page.getByTestId('wallet-chips').first()).toContainText(/1\.?650/);
+  await expect(page.getByTestId('wallet-chips').first()).toContainText(/\b880\b/);
   await expect(page.getByTestId('wallet-level').first()).toContainText('Lv. 2');
 });
 
-test('natural poker stays visible before retirement and a joker cannot open', async ({page}, info) => {
+test('natural poker stays grouped as a compact 4-card stack on table and a joker cannot open', async ({page}, info) => {
   test.skip(info.project.name !== 'iphone-16-landscape');
   const game = createGame({seed:'natural-poker', players:[{id:'opp', name:'Ada', isBot:true},{id:'human',name:'Tu'}]});
   game.phase = 'PLAY';
@@ -621,6 +654,9 @@ test('natural poker stays visible before retirement and a joker cannot open', as
   },game);
   await page.goto('/');
   await page.getByRole('button',{name:/Riprendi Mano/}).click();
+  // Coach is OFF, yet all 4 cards of the playable natural Poker are highlighted in blue
+  await expect(page.locator('.playable-meld')).toHaveCount(4);
+  await expect(page.locator('.coach-card-badge')).toHaveCount(0);
   const pick = (id:string) => page.locator(`[data-card-id="${id}"]`).click({position:{x:8,y:25}});
   const open = page.getByRole('button',{name:/Apri il gioco/});
   for (const id of ids.slice(0,4)) await pick(id);
@@ -629,12 +665,97 @@ test('natural poker stays visible before retirement and a joker cannot open', as
   await pick('joker-0');
   await pick('d0-C-13');
   await open.click();
-  const preview = page.getByTestId('poker-preview');
-  await expect(preview).toBeVisible();
-  await expect(page.getByTestId('cleared-pokers-pill')).toHaveCount(0);
+  await page.getByTestId('card-flight').first().waitFor({ state: 'visible' });
+  // Wait for flight animation to finish so screenshot shows final clean grouped stack
+  await page.waitForTimeout(750);
+  const cluster = page.getByTestId('poker-stacks-cluster');
+  await expect(cluster).toBeVisible();
+  await expect(page.getByTestId('cleared-pokers-pill')).toContainText('Poker: 1');
+  await expect(page.getByTestId('poker-stack').first().locator('.playing-card')).toHaveCount(4);
   await page.screenshot({path:join(SHOTS_DIR,'iphone-poker.png')});
-  await expect(preview).toBeHidden();
-  await expect(page.getByTestId('cleared-pokers-pill')).toContainText('Poker ritirati: 1');
+});
+
+test('blue shadow highlights all playable melds in hand and flights fire on draw/discard', async ({ page }, info) => {
+  test.skip(info.project.name !== 'iphone-16-landscape');
+  const game = createGame({ seed: 'blue-melds', players: [{ id: 'opp', name: 'Ada', isBot: true }, { id: 'human', name: 'Tu' }] });
+  const deck = createDeck();
+  game.phase = 'DRAW';
+  game.currentTurnIndex = 1;
+  game.players[1]!.hasOpened = true;
+  game.players[1]!.openedThisTurn = false;
+  // Tris of 7s + Scala 4-5-6 of hearts + 2 loose cards
+  const handIds = ['d0-S-7', 'd0-H-7', 'd0-D-7', 'd0-H-4', 'd0-H-5', 'd0-H-6', 'd0-C-2', 'd0-S-11'];
+  game.players[1]!.hand = handIds.map((id) => deck.find((c) => c.id === id)!);
+  await page.addInitScript((saved) => {
+    localStorage.setItem('ramino-pokerato-store-v1', JSON.stringify({
+      version: 2,
+      state: { localGame: saved, handOrder: saved.players[1]!.hand.map((c: { id: string }) => c.id), autoCoachEnabled: false, soundOn: false }
+    }));
+  }, game);
+  await page.goto('/');
+  await page.getByRole('button', { name: /Riprendi Mano/ }).click();
+  // Both Tris (3 cards) and Scala (3 cards) highlighted in blue even with Coach OFF
+  for (const id of ['d0-S-7', 'd0-H-7', 'd0-D-7', 'd0-H-4', 'd0-H-5', 'd0-H-6']) {
+    await expect(page.locator(`[data-card-id="${id}"]`)).toHaveClass(/playable-meld/);
+  }
+  await expect(page.locator('.coach-card-badge')).toHaveCount(0);
+  await page.screenshot({ path: join(SHOTS_DIR, 'iphone-blue-melds.png') });
+  // Draw from stock triggers a directional card flight
+  await page.locator('[data-flight-anchor="stock"]').click();
+  await expect(page.locator('[data-testid="card-flight"][data-flight-type="DRAW_STOCK"]')).toHaveCount(1);
+  // Discarding a loose card triggers a directional DISCARD flight
+  await page.locator('[data-card-id="d0-C-2"]').click({ position: { x: 8, y: 25 } });
+  await page.locator('.discard-target').click();
+  await expect(page.locator('[data-testid="card-flight"][data-flight-type="DISCARD"]')).toHaveCount(1);
+});
+
+test('semi-account onboarding supports Google/Apple/Guest with unique username validation', async ({ page }, info) => {
+  test.skip(info.project.name !== 'macbook-pro');
+  await page.addInitScript(() => {
+    localStorage.setItem('ramino-usernames-v1', JSON.stringify({ mariorossi: 'other-acc-99' }));
+  });
+  await page.goto('/');
+  const modal = page.getByTestId('auth-onboarding-modal');
+  await expect(modal).toBeVisible();
+  await page.getByTestId('auth-provider-google').click();
+  await page.getByTestId('auth-username-input').fill('MarioRossi');
+  await page.getByTestId('auth-submit-btn').click();
+  await expect(page.getByTestId('auth-error')).toContainText(/già in uso/i);
+
+  await page.getByTestId('auth-provider-apple').click();
+  await page.getByTestId('auth-username-input').fill('AleUnico');
+  await page.getByTestId('auth-submit-btn').click();
+  await expect(modal).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /AleUnico · Apple/i })).toBeVisible();
+});
+
+test('smart card scaler enlarges cards on desktop compared to iPhone landscape', async ({ browser }, info) => {
+  test.skip(info.project.name !== 'macbook-pro');
+  const measureCardW = async (viewport: { width: number; height: number }, hasTouch: boolean) => {
+    const ctx = await browser.newContext({ viewport, hasTouch, isMobile: hasTouch });
+    const page = await ctx.newPage();
+    const game = createGame({ seed: 'scale-test', players: [{ id: 'opp', name: 'Ada', isBot: true }, { id: 'human', name: 'Tu' }] });
+    game.phase = 'PLAY';
+    await page.addInitScript((saved) => {
+      localStorage.setItem('ramino-pokerato-store-v1', JSON.stringify({
+        version: 2,
+        state: {
+          localGame: saved,
+          account: { id: 'acc-s', username: 'ScaleTest', provider: 'guest', createdAt: Date.now(), onboarded: true },
+          autoCoachEnabled: false,
+          soundOn: false
+        }
+      }));
+    }, game);
+    await page.goto('/');
+    await page.getByRole('button', { name: /Riprendi Mano/i }).click();
+    const w = await page.locator('[data-card-id]').first().evaluate((el) => el.getBoundingClientRect().width);
+    await ctx.close();
+    return w;
+  };
+  const phoneW = await measureCardW({ width: 852, height: 393 }, true);
+  const desktopW = await measureCardW({ width: 1440, height: 900 }, false);
+  expect(desktopW).toBeGreaterThan(phoneW + 15);
 });
 
 test('one continuous clock across bot draw and play', async ({page},info) => {

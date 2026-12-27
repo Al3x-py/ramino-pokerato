@@ -9,13 +9,13 @@ export interface CasinoBankrollBarProps {
   levelWinBonus: number;
   lastFreeClaimAt: number;
   cooldownMs?: number; // default 14_400_000 (4h)
-  freeBonusChips?: number; // default 500
+  freeBonusChips?: number; // default 300
   compact?: boolean;
   onClaimFreeChips: () => void;
 }
 
 const DEFAULT_COOLDOWN_MS = 14_400_000;
-const DEFAULT_FREE_BONUS_CHIPS = 500;
+const DEFAULT_FREE_BONUS_CHIPS = 300;
 
 function formatHHMMSS(ms: number): string {
   const totalSeconds = Math.max(0, Math.ceil(ms / 1000));

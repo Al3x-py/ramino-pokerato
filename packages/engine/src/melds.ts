@@ -280,6 +280,7 @@ export function validateOpeningGroups(
         const melds: ValidatedMeld[] = [];
         let pts = 0;
         for (const g of groups) {
+          if (!allowJ && g.some((c) => c.isJoker)) return null;
           const m = validateTableMeld(g, rules);
           if (!m) return null;
           melds.push(m);
@@ -536,28 +537,61 @@ export function findPossibleOpenings(
     }
     case 'STRAIGHT_5': {
       if (rules.straight5Scala40Points) {
-        const melds = findFreeMelds(natural, rules);
-        // Greedy combinations reaching >= 40 pts
-        for (let i = 0; i < melds.length && results.length < limit; i++) {
-          const group: PlayingCard[][] = [melds[i]!];
-          const used = new Set(melds[i]!.map((c) => c.id));
-          for (let j = i + 1; j < melds.length; j++) {
-            const m = melds[j]!;
-            if (m.every((c) => !used.has(c.id))) {
-              const v = validateOpeningGroups(contract, [...group, m], rules);
-              if (v) {
-                pushUnique([...group, m]);
-                break;
-              }
-              const vm = validateTableMeld(m, rules);
-              if (vm) {
-                group.push(m);
-                for (const c of m) used.add(c.id);
-              }
-            }
-          }
-          if (validateOpeningGroups(contract, [melds[i]!], rules)) pushUnique([melds[i]!]);
+        const melds = findFreeMelds(natural, rules, false);
+        const scored: Array<{ cards: PlayingCard[]; pts: number }> = [];
+        for (const m of melds) {
+          const vm = validateTableMeld(m, rules);
+          if (!vm) continue;
+          const pts = meldPoints(vm.cards, rules);
+          if (pts > 0) scored.push({ cards: m, pts });
         }
+        scored.sort((a, b) => b.pts - a.pts);
+
+        // Single meld already >= 40 pts
+        for (const entry of scored) {
+          if (results.length >= limit) break;
+          if (entry.pts >= 40 && validateOpeningGroups(contract, [entry.cards], rules)) {
+            pushUnique([entry.cards]);
+          }
+        }
+        if (results.length >= limit) break;
+
+        // Suffix upper-bound for fast pruning
+        const suffixPts = new Array<number>(scored.length + 1).fill(0);
+        for (let i = scored.length - 1; i >= 0; i--) {
+          suffixPts[i] = suffixPts[i + 1]! + scored[i]!.pts;
+        }
+
+        let nodes = 0;
+        const maxNodes = 240;
+        const chosen: PlayingCard[][] = [];
+        const used = new Set<string>();
+
+        const dfs = (idx: number, sumPts: number) => {
+          if (results.length >= limit || nodes >= maxNodes) return;
+          if (sumPts >= 40) {
+            if (validateOpeningGroups(contract, chosen, rules)) {
+              pushUnique(chosen.slice());
+            }
+            return;
+          }
+          if (idx >= scored.length || sumPts + suffixPts[idx]! < 40) return;
+
+          for (let i = idx; i < scored.length; i++) {
+            if (results.length >= limit || nodes >= maxNodes) return;
+            if (sumPts + suffixPts[i]! < 40) break;
+            const entry = scored[i]!;
+            if (entry.cards.some((c) => used.has(c.id))) continue;
+            nodes++;
+            for (const c of entry.cards) used.add(c.id);
+            chosen.push(entry.cards);
+            dfs(i + 1, sumPts + entry.pts);
+            chosen.pop();
+            for (const c of entry.cards) used.delete(c.id);
+          }
+        };
+
+        dfs(0, 0);
       } else {
         for (const g of getSequenceCandidates(rules.straight5Length, rules.straight5RequiresSameSuit)) {
           if (validateOpeningGroups(contract, [g], rules)) pushUnique([g]);
@@ -746,4 +780,31 @@ export function findBestHandPartition(
     deadwood,
     deadwoodPoints: bestPts === Infinity ? deadwood.reduce((s, c) => s + cardPoints(c, rules), 0) : bestPts
   };
+}
+
+/**
+ * Returns card IDs of playable combinations currently in the player's hand
+ * (for subtle blue in-hand highlighting). Respects natural opening rules and
+ * the opening-turn lock (`noExtraMeldsOnOpenTurn`).
+ */
+export function findPlayableHandMeldCardIds(
+  hand: readonly PlayingCard[],
+  contract: OpeningContract,
+  hasOpened: boolean,
+  openedThisTurn: boolean,
+  rules: RulesConfig
+): string[] {
+  if (hand.length < 2) return [];
+  if (!hasOpened) {
+    const openings = findPossibleOpenings(hand, contract, rules, 1);
+    if (!openings[0]) return [];
+    return Array.from(new Set(openings[0].flat().map((c) => c.id)));
+  }
+  if (openedThisTurn && rules.noExtraMeldsOnOpenTurn) return [];
+  const part = findBestHandPartition(hand, rules);
+  const ids = new Set<string>();
+  for (const meld of part.melds) {
+    for (const c of meld) ids.add(c.id);
+  }
+  return Array.from(ids);
 }
