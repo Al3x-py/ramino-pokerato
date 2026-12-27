@@ -7,8 +7,10 @@ import {
   FREE_BONUS_COOLDOWN_MS,
   getCasinoTableById,
   getFreeBonusStatus,
+  getHandWinBonus,
   getLevelFromTrophies,
   getLevelWinBonus,
+  getModePrizeMultiplier,
   INITIAL_WALLET_STATE,
   MAX_PLAYER_LEVEL,
   normalizeWallet,
@@ -233,5 +235,81 @@ describe('casino economy', () => {
     expect(loss4th.reward.totalXp).toBe(70);
     expect(loss4th.reward.newProgressPct).toBe(20);
     expect(loss4th.reward.nextLevelTrophies).toBe(30);
+  });
+
+  it('applies mode multipliers and per-hand win bonuses for 1, 4, and 8 hand matches', () => {
+    // 1-hand match: modeMultiplier === 1.0, handBonusChips === 0, Sanremo Lv.1 win = 380
+    expect(getModePrizeMultiplier(1)).toBe(1.0);
+    expect(getHandWinBonus(200, 1)).toBe(0);
+    const singleWin = computeMatchSettlement({
+      matchId: 'mode-1',
+      wallet: INITIAL_WALLET_STATE,
+      tableId: 'sanremo',
+      won: true,
+      placement: 1,
+      totalHands: 1
+    });
+    expect(singleWin.reward.modeMultiplier).toBe(1.0);
+    expect(singleWin.reward.handsWon).toBe(1);
+    expect(singleWin.reward.handBonusChips).toBe(0);
+    expect(singleWin.reward.totalChipsAwarded).toBe(380);
+
+    // 4-hand match: modeMultiplier === 1.35, getHandWinBonus(200, 4) === 30
+    // winning 2 hands + match gives Math.round(280 * 1.35) + 100 + 60 = 538
+    expect(getModePrizeMultiplier(4)).toBe(1.35);
+    expect(getHandWinBonus(200, 4)).toBe(30);
+    const quickWin = computeMatchSettlement({
+      matchId: 'mode-4',
+      wallet: INITIAL_WALLET_STATE,
+      tableId: 'sanremo',
+      won: true,
+      placement: 1,
+      totalHands: 4,
+      handsWon: 2
+    });
+    expect(quickWin.reward.modeMultiplier).toBe(1.35);
+    expect(quickWin.reward.tablePrize).toBe(Math.round(280 * 1.35));
+    expect(quickWin.reward.levelBonus).toBe(100);
+    expect(quickWin.reward.handsWon).toBe(2);
+    expect(quickWin.reward.handBonusChips).toBe(60);
+    expect(quickWin.reward.totalChipsAwarded).toBe(538);
+
+    // 8-hand match: modeMultiplier === 1.8, getHandWinBonus(200, 8) === 30
+    // winning 3 hands + match gives Math.round(280 * 1.8) + 100 + 90 = 694
+    expect(getModePrizeMultiplier(8)).toBe(1.8);
+    expect(getHandWinBonus(200, 8)).toBe(30);
+    const fullWin = computeMatchSettlement({
+      matchId: 'mode-8',
+      wallet: INITIAL_WALLET_STATE,
+      tableId: 'sanremo',
+      won: true,
+      placement: 1,
+      totalHands: 8,
+      handsWon: 3
+    });
+    expect(fullWin.reward.modeMultiplier).toBe(1.8);
+    expect(fullWin.reward.tablePrize).toBe(Math.round(280 * 1.8));
+    expect(fullWin.reward.levelBonus).toBe(100);
+    expect(fullWin.reward.handsWon).toBe(3);
+    expect(fullWin.reward.handBonusChips).toBe(90);
+    expect(fullWin.reward.totalChipsAwarded).toBe(694);
+
+    // Losing an 8-hand match with 2 hands won still awards 60 chips
+    const fullLoss = computeMatchSettlement({
+      matchId: 'mode-8-loss',
+      wallet: INITIAL_WALLET_STATE,
+      tableId: 'sanremo',
+      won: false,
+      placement: 2,
+      totalHands: 8,
+      handsWon: 2
+    });
+    expect(fullLoss.reward.modeMultiplier).toBe(1.8);
+    expect(fullLoss.reward.tablePrize).toBe(0);
+    expect(fullLoss.reward.levelBonus).toBe(0);
+    expect(fullLoss.reward.handsWon).toBe(2);
+    expect(fullLoss.reward.handBonusChips).toBe(60);
+    expect(fullLoss.reward.totalChipsAwarded).toBe(60);
+    expect(fullLoss.wallet.chips).toBe(460);
   });
 });

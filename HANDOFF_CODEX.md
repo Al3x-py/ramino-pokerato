@@ -373,3 +373,53 @@
   - `npx playwright test --grep "full Ramino Pokerato flow|natural poker|cleared Pokers|dynamic zero-scroll|ADMIN"`: **7/7 attivi passati** (inclusi 6 viewport `852×393`, `932×430`, `667×375`, `393×852`, `1180×820`, `1440×900` con tavolo affollato e zero overflow/clipping/overlap).
   - Verifica visiva effettuata su `docs/screenshots/iphone-poker.png` (Poker compatto `×1` ancorato in alto a sinistra, zero decentramento) e `docs/screenshots/mac-table.png` (tavolo e prompt centrati).
 - **Stato finale**: `MODIFICHE LOCALI SALVATE — DEPLOY IN ATTESA`.
+
+
+---
+
+## 2026-12-27 — Home Circolo Sanremo (Opzione A), Economia multi-mano (+15%/mano e moltiplicatori) e Overlay XP lento con zoom livello
+
+- **Commit di base (`origin/main`)**: `103be48` (*Aggiornamento Ramino Pokerato — 2026-12-27 16:10*).
+- **Richiesta**:
+  1. Ripensare la Home su telefono (meno dispersiva, non "app AI") con stile **Circolo Sanremo** (Opzione A: legno di noce, panno verde opaco, ottone spazzolato, carte tattili) e **4 tab** (`Gioca`, `Online`, `Tornei`, `Profilo`).
+  2. Pill compatta del tavolo attivo (`Sanremo · 200 · Cambia ›`) che apre la schermata/modale dedicata dei 5 tavoli.
+  3. **Premi scalati per durata partita**: nelle partite da 4 e 8 mani dare un piccolo bonus fiche per **ogni mano vinta** (`+15%` dell'entrata, mantenuto anche in caso di sconfitta finale) e un premio finale maggiore (`1.35×` su 4 mani, `1.8×` su 8 mani; `1.0×` sulla Singola).
+  4. Al rientro in Lobby dopo ogni partita, mostrare al centro il **profilo con avanzamento lento della barra XP** e **zoom del badge `LIVELLO X!`** se si sale di livello.
+- **Modifiche effettuate**:
+  - **Economia multi-mano (`packages/shared/src/economy.ts`, `packages/engine/src/economy.test.ts`, `apps/web/src/store.ts`)**:
+    - Esportate `getHandWinBonus(entryFee, totalHands)` (`+15%` su `4`/`8` mani, `0` sulla Singola) e `getModePrizeMultiplier(totalHands)` (`1.0×`, `1.35×`, `1.8×`).
+    - Esteso `MatchRewardSummary` con `handsWon`, `handBonusChips`, `modeMultiplier`.
+    - Aggiornato `computeMatchSettlement` per accreditare i bonus delle mani vinte anche in caso di sconfitta.
+    - Aggiunto `ScreenMode` `'PROFILE'`, `pendingLobbyReward` (non persistito) e `dismissLobbyReward` in `store.ts`.
+  - **Home Circolo Sanremo & Tab Profilo (`apps/web/src/components/CircoloSanremo.css`, `App.tsx`, `LobbyViews.tsx`)**:
+    - Creato `CircoloSanremo.css` (cornice noce, panno verde opaco, ottone spazzolato, 3 card tattili avorio/smeraldo/bordeaux, zero scroll su iPhone orizzontale).
+    - Top bar snella su una sola riga: sinistra profilo (`Avatar + nome + Lv.`), destra `<CasinoBankrollBar compact />` + ingranaggio `Settings` con popover (`Lingua`, `Audio`, `Daltonismo`, `Tema`).
+    - 4 tab pulite (`Gioca`, `Online`, `Tornei`, `Profilo` con 3 sotto-schede: `Missioni & Profilo`, `Statistiche`, `Regole & Tutorial`).
+    - Selettore dedicato dei 5 tavoli (`data-testid="open-table-picker"` → `data-testid="table-picker-modal"`).
+  - **Overlay Profilo XP lento & Zoom Livello (`LobbyProfileRewardModal.tsx`/`.css`, `MatchRewardCard.tsx`, `GameTable.tsx`)**:
+    - Creato `LobbyProfileRewardModal` (`data-testid="lobby-reward-overlay"`): avanzamento lento `1500ms`, zoom del badge `LIVELLO X!` (`@keyframes sanremo-level-zoom`), pill `+XP`, `+Trofei`, `+Fiche` e `+bonus mani`, rispetto di `prefers-reduced-motion`.
+    - Aggiornato `MatchRewardCard.tsx` con il dettaglio `bonus mani`.
+    - Aggiunto badge bonus mano vinta nel riepilogo `HAND_END` di `GameTable.tsx` per partite da 4/8 mani.
+- **File creati**:
+  - `apps/web/src/components/CircoloSanremo.css`
+  - `apps/web/src/components/LobbyProfileRewardModal.tsx`
+  - `apps/web/src/components/LobbyProfileRewardModal.css`
+- **File modificati**:
+  - `packages/shared/src/economy.ts`
+  - `packages/engine/src/economy.test.ts`
+  - `apps/web/src/store.ts`
+  - `apps/web/src/App.tsx`
+  - `apps/web/src/components/LobbyViews.tsx`
+  - `apps/web/src/components/MatchRewardCard.tsx`
+  - `apps/web/src/components/GameTable.tsx`
+  - `e2e/app.spec.ts` + screenshot aggiornati in `docs/screenshots/`
+  - `HANDOFF_CODEX.md`
+- **Verifiche eseguite**:
+  - `npm run lint`: **OK** (0 errori, 0 warning).
+  - `npm run build` (5 workspace + PWA `dist/sw.js`): **OK**.
+  - `npm run typecheck`: **OK**.
+  - `npm test` (Vitest + coverage): **48/48 passati** (`93.2%` statement coverage).
+  - `npx playwright test --grep "full Ramino Pokerato flow|casino chips economy|ADMIN|iOS follows real orientation"`: **6/6 attivi passati** (inclusi modale 5 tavoli, overlay `LIVELLO 2` in Lobby, `ADMIN` e zero overflow iOS).
+  - Controllo visivo screenshot: `iphone-landscape-lobby.png`, `iphone-lobby.png`, `mac-lobby.png` — Home pulitissima, tattile, zero scroll.
+- **Pubblicazione**: pronta per **Pubblica Ramino.app** sulla Scrivania (nessun `git push` o deploy eseguito in questa sessione).
+- **Stato finale**: `MODIFICHE LOCALI SALVATE — DEPLOY IN ATTESA`.

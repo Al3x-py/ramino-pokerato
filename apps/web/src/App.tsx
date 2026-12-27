@@ -1,28 +1,29 @@
-import { useEffect, type CSSProperties } from 'react';
-import { BarChart3, Gamepad2, Sliders, Trophy, Users } from 'lucide-react';
-import { FREE_BONUS_CHIPS, getLeagueForElo, getLevelFromTrophies, getLevelWinBonus, isAdminAccount, UI_STRINGS } from '@ramino/shared';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Gamepad2, Settings, Trophy, User, Users } from 'lucide-react';
+import { FREE_BONUS_CHIPS, getLevelFromTrophies, getLevelWinBonus, isAdminAccount } from '@ramino/shared';
 import { useGameStore, type ScreenMode } from './store';
 import { useResponsiveCardScale } from './lib/useResponsiveCardScale';
 import { AuthOnboardingModal } from './components/AuthOnboardingModal';
 import { CasinoBankrollBar } from './components/CasinoBankrollBar';
 import { GameTable } from './components/GameTable';
 import { IosHints } from './components/IosHints';
+import { LobbyProfileRewardModal } from './components/LobbyProfileRewardModal';
 import { SingleExtractionView } from './components/SingleExtractionView';
 import {
   HomeLobbyView,
   OnlineView,
-  RulesEditorView,
-  StatsAndReplayView,
-  TournamentView,
-  TutorialView
+  ProfileHubView,
+  TournamentView
 } from './components/LobbyViews';
+import './components/CircoloSanremo.css';
 
-const NAV_ITEMS: Array<{ id: ScreenMode; key: string; fallback: string; icon: React.ReactNode }> = [
-  { id: 'LOBBY', key: 'play', fallback: 'Gioca', icon: <Gamepad2 size={15} /> },
-  { id: 'ONLINE', key: 'online', fallback: 'Online', icon: <Users size={15} /> },
-  { id: 'TOURNAMENT', key: 'tournament', fallback: 'Torneo', icon: <Trophy size={15} /> },
-  { id: 'RULES', key: 'rulesShort', fallback: 'Regole', icon: <Sliders size={15} /> },
-  { id: 'STATS', key: 'statsShort', fallback: 'Stats', icon: <BarChart3 size={15} /> }
+type NavId = 'LOBBY' | 'ONLINE' | 'TOURNAMENT' | 'PROFILE';
+
+const NAV_ITEMS: Array<{ id: NavId; labelIt: string; labelEn: string; icon: ReactNode }> = [
+  { id: 'LOBBY', labelIt: 'Gioca', labelEn: 'Play', icon: <Gamepad2 size={15} /> },
+  { id: 'ONLINE', labelIt: 'Online', labelEn: 'Online', icon: <Users size={15} /> },
+  { id: 'TOURNAMENT', labelIt: 'Tornei', labelEn: 'Tournaments', icon: <Trophy size={15} /> },
+  { id: 'PROFILE', labelIt: 'Profilo', labelEn: 'Profile', icon: <User size={15} /> }
 ];
 
 function Distribution({ players, size }: { players: number; size: number }) {
@@ -49,11 +50,34 @@ function Distribution({ players, size }: { players: number; size: number }) {
 export function App() {
   const st = useGameStore();
   useResponsiveCardScale();
-  const league = getLeagueForElo(st.offlineElo);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsRef = useRef<HTMLDivElement | null>(null);
   const lvlInfo = getLevelFromTrophies(st.wallet.trophies);
   const lvlWinBonus = getLevelWinBonus(lvlInfo.level);
   const isAdmin = isAdminAccount(st.playerName);
-  const t = UI_STRINGS[st.locale];
+  const playerInitial = (st.playerName.trim()[0] || 'G').toUpperCase();
+  const screenStr = st.screen as string;
+  const isProfileSection =
+    screenStr === 'PROFILE' || screenStr === 'RULES' || screenStr === 'STATS' || screenStr === 'TUTORIAL';
+
+  // Close settings popover on outside click or Escape
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      if (settingsRef.current && !settingsRef.current.contains(e.target as Node)) {
+        setSettingsOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSettingsOpen(false);
+    };
+    window.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [settingsOpen]);
 
   // Sync theme attribute on mount
   useEffect(() => {
@@ -131,64 +155,137 @@ export function App() {
   }
 
   return (
-    <div className="app-shell felt-surface">
-      <header className="lobby-header">
-        <div className="brand-mark">
-          <img src="/assets/pwa-192x192.png" alt="Logo Ramino Pokerato" />
-          <span>Ramino Pokerato</span>
-        </div>
+    <div className="app-shell felt-surface sanremo-shell">
+      <header className="lobby-header sanremo-header">
+        <button
+          type="button"
+          className="sanremo-profile-btn"
+          aria-label={`Profilo di ${st.playerName}, Livello ${lvlInfo.level}`}
+          onClick={() => st.setAccountModalOpen(true)}
+        >
+          <span className="sanremo-avatar" aria-hidden="true">{playerInitial}</span>
+          <span className="sanremo-player-name">{st.playerName}</span>
+          <span className="sanremo-level-tag">Lv. {lvlInfo.level}</span>
+        </button>
 
-        <nav className="nav-tabs" aria-label="Navigazione principale">
-          {NAV_ITEMS.map((item) => (
+        <div className="sanremo-header-right">
+          <CasinoBankrollBar
+            compact
+            chips={st.wallet.chips}
+            trophies={st.wallet.trophies}
+            level={lvlInfo.level}
+            progressPct={lvlInfo.progressPct}
+            levelWinBonus={lvlWinBonus}
+            lastFreeClaimAt={st.wallet.lastFreeClaimAt}
+            freeBonusChips={FREE_BONUS_CHIPS}
+            isAdmin={isAdmin}
+            onClaimFreeChips={st.claimFreeChips}
+          />
+
+          <div className="sanremo-settings-wrap" ref={settingsRef}>
             <button
-              key={item.id}
               type="button"
-              className="nav-tab"
-              aria-current={st.screen === item.id ? 'page' : undefined}
-              onClick={() => st.setScreen(item.id)}
+              className="sanremo-gear-btn"
+              aria-label={st.locale === 'en' ? 'Settings' : 'Impostazioni'}
+              aria-expanded={settingsOpen}
+              aria-haspopup="dialog"
+              onClick={() => setSettingsOpen((open) => !open)}
             >
-              {item.icon}
-              <span>{item.key === 'botsShort' ? (st.locale === 'it' ? '300 Bot' : '300 Bots') : item.key === 'rulesShort' ? (st.locale === 'it' ? 'Regole' : 'Rules') : item.key === 'statsShort' ? 'Stats' : t[item.key] ?? item.fallback}</span>
+              <Settings size={16} aria-hidden="true" />
             </button>
-          ))}
-        </nav>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-          <div className="desktop-bankroll-slot">
-            <CasinoBankrollBar
-              chips={st.wallet.chips}
-              trophies={st.wallet.trophies}
-              level={lvlInfo.level}
-              progressPct={lvlInfo.progressPct}
-              levelWinBonus={lvlWinBonus}
-              lastFreeClaimAt={st.wallet.lastFreeClaimAt}
-              freeBonusChips={FREE_BONUS_CHIPS}
-              isAdmin={isAdmin}
-              onClaimFreeChips={st.claimFreeChips}
-            />
-          </div>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            style={{ padding: '0.26rem 0.6rem', fontSize: '0.72rem', minBlockSize: 30 }}
-            aria-label="Cambia lingua / Change language"
-            onClick={() => st.setPref('locale', st.locale === 'it' ? 'en' : 'it')}
-          >
-            {st.locale === 'it' ? '🇮🇹 IT' : '🇬🇧 EN'}
-          </button>
-          <div className="badge badge-gold" style={{ padding: '0.32rem 0.7rem', color: league.color, borderColor: league.color }}>
-            {st.offlineElo} • {st.locale === 'it' ? league.labelIt : league.labelEn}
+            {settingsOpen && (
+              <div
+                className="sanremo-settings-popover"
+                role="dialog"
+                aria-label={st.locale === 'en' ? 'Quick settings' : 'Impostazioni rapide'}
+              >
+                <h2 className="sanremo-popover-title">
+                  {st.locale === 'en' ? 'Preferences' : 'Impostazioni'}
+                </h2>
+
+                <div className="sanremo-setting-row">
+                  <span>{st.locale === 'en' ? 'Language' : 'Lingua'}</span>
+                  <button
+                    type="button"
+                    className="sanremo-setting-btn"
+                    onClick={() => st.setPref('locale', st.locale === 'it' ? 'en' : 'it')}
+                  >
+                    {st.locale === 'it' ? '🇮🇹 IT' : '🇬🇧 EN'}
+                  </button>
+                </div>
+
+                <div className="sanremo-setting-row">
+                  <span>Audio</span>
+                  <button
+                    type="button"
+                    className="sanremo-setting-btn"
+                    aria-pressed={st.soundOn}
+                    onClick={() => st.setPref('soundOn', !st.soundOn)}
+                  >
+                    {st.soundOn ? 'On' : 'Off'}
+                  </button>
+                </div>
+
+                <div className="sanremo-setting-row">
+                  <span>{st.locale === 'en' ? 'Colorblind' : 'Daltonismo'}</span>
+                  <button
+                    type="button"
+                    className="sanremo-setting-btn"
+                    aria-pressed={st.colorblind}
+                    onClick={() => st.setPref('colorblind', !st.colorblind)}
+                  >
+                    {st.colorblind ? 'On' : 'Off'}
+                  </button>
+                </div>
+
+                <div className="sanremo-setting-row">
+                  <label htmlFor="sanremo-theme-select">
+                    {st.locale === 'en' ? 'Theme' : 'Tema'}
+                  </label>
+                  <select
+                    id="sanremo-theme-select"
+                    className="sanremo-setting-select"
+                    value={st.theme}
+                    onChange={(e) => st.setPref('theme', e.target.value as 'dark' | 'light' | 'system')}
+                  >
+                    <option value="dark">{st.locale === 'en' ? 'Dark' : 'Scuro'}</option>
+                    <option value="light">{st.locale === 'en' ? 'Light' : 'Chiaro'}</option>
+                    <option value="system">{st.locale === 'en' ? 'System' : 'Sistema'}</option>
+                  </select>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </header>
 
-      <main className="lobby-main">
+      <nav className="nav-tabs sanremo-nav" aria-label="Navigazione principale">
+        {NAV_ITEMS.map((item) => {
+          const isCurrent = item.id === 'PROFILE' ? isProfileSection : screenStr === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              className="nav-tab"
+              aria-current={isCurrent ? 'page' : undefined}
+              onClick={() => st.setScreen(item.id as ScreenMode)}
+            >
+              {item.icon}
+              <span>{st.locale === 'en' ? item.labelEn : item.labelIt}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      <main className={`lobby-main${st.screen === 'LOBBY' ? ' is-lobby' : ''}`}>
         {st.screen === 'LOBBY' && <HomeLobbyView />}
         {st.screen === 'ONLINE' && <OnlineView />}
         {st.screen === 'TOURNAMENT' && <TournamentView />}
-        {st.screen === 'RULES' && <RulesEditorView />}
-        {st.screen === 'STATS' && <StatsAndReplayView />}
-        {st.screen === 'TUTORIAL' && <TutorialView />}
+        {screenStr === 'PROFILE' && <ProfileHubView initialTab="overview" />}
+        {st.screen === 'STATS' && <ProfileHubView initialTab="stats" />}
+        {st.screen === 'RULES' && <ProfileHubView initialTab="rules" />}
+        {st.screen === 'TUTORIAL' && <ProfileHubView initialTab="tutorial" />}
       </main>
 
       <AuthOnboardingModal
@@ -197,6 +294,13 @@ export function App() {
         canClose={Boolean(st.account?.onboarded)}
         onComplete={st.registerAccount}
         onClose={() => st.setAccountModalOpen(false)}
+      />
+
+      <LobbyProfileRewardModal
+        reward={st.screen === 'LOBBY' ? st.pendingLobbyReward : null}
+        playerName={st.playerName}
+        isAdmin={isAdmin}
+        onClose={st.dismissLobbyReward}
       />
 
       <IosHints screen={st.screen} />

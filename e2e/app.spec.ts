@@ -569,14 +569,21 @@ test('casino chips economy: 4h free bonus, locked salons, entry fee, level win b
   await expect(page.getByTestId('claim-free-chips').first()).toBeDisabled();
   await expect(page.getByTestId('claim-free-chips').first()).toContainText(/03:59/);
 
+  // Open Option A dedicated 5-table picker modal
+  await page.getByTestId('open-table-picker').click();
+  const picker = page.getByTestId('table-picker-modal');
+  await expect(picker).toBeVisible();
+
   // Exactly 5 casino tables
-  await expect(page.locator('[data-testid^="saloon-card-"]')).toHaveCount(5);
+  await expect(picker.locator('[data-testid^="saloon-card-"]')).toHaveCount(5);
   for (const id of ['sanremo', 'venezia', 'milano', 'cortina', 'montecarlo']) {
-    await expect(page.getByTestId(`saloon-card-${id}`)).toBeVisible();
+    await expect(picker.getByTestId(`saloon-card-${id}`)).toBeVisible();
   }
 
   // Higher-level salon is locked
-  await expect(page.getByTestId('saloon-card-venezia')).toContainText(/Livello 3/i);
+  await expect(picker.getByTestId('saloon-card-venezia')).toContainText(/Livello 3/i);
+  await page.keyboard.press('Escape');
+  await expect(picker).toHaveCount(0);
 
   // Inject near-win Single Match on Sanremo (entry 200 already paid -> 500 chips)
   const rules = createSingleMatchRules('FULL_HOUSE');
@@ -633,8 +640,13 @@ test('casino chips economy: 4h free bonus, locked salons, entry fee, level win b
   await expect(rewardBanner).toContainText('SALITO AL LIVELLO 2');
   await expect(page.getByTestId('level-progress-bar')).toBeVisible();
 
-  // Return to lobby and confirm updated persisted chips & level
+  // Return to lobby and confirm centered slow XP / level-up overlay appears + updated persisted chips & level
   await page.getByRole('dialog', { name: 'Riepilogo mano' }).getByRole('button', { name: 'Torna alla lobby' }).click();
+  const lobbyReward = page.getByTestId('lobby-reward-overlay');
+  await expect(lobbyReward).toBeVisible();
+  await expect(lobbyReward).toContainText(/LIVELLO 2/i, { timeout: 3500 });
+  await lobbyReward.getByRole('button', { name: /Continua/i }).click();
+  await expect(lobbyReward).toHaveCount(0);
   await expect(page.getByTestId('wallet-chips').first()).toContainText(/\b880\b/);
   await expect(page.getByTestId('wallet-level').first()).toContainText('Lv. 2');
 });
@@ -837,11 +849,12 @@ test('secret ADMIN nickname grants infinite credits & unlocks all tables, and dr
   await expect(page.getByTestId('auth-onboarding-modal')).toHaveCount(0);
   await expect(page.getByTestId('wallet-chips').first()).toContainText('∞');
 
-  // Monte Carlo Royal (normally Lv.20 / 1000 chips) is unlocked and selectable
+  // Open dedicated 5-table picker modal: Monte Carlo Royal (normally Lv.20 / 1000 chips) is unlocked and selectable
+  await page.getByTestId('open-table-picker').click();
   const monteCarlo = page.getByTestId('saloon-card-montecarlo');
   await expect(monteCarlo).toBeVisible();
   await monteCarlo.getByRole('button', { name: /Scegli Tavolo/i }).click();
-  await expect(page.locator('.active-saloon-chip')).toContainText(/Monte Carlo Royal/i);
+  await expect(page.getByTestId('open-table-picker')).toContainText(/Monte/i);
 
   // Start a match with 0 chip restriction and test hand reorder drop indicator on desktop drag
   await page.getByRole('button', { name: /Partita Completa/i }).click();

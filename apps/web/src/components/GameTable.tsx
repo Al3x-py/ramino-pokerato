@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import {
   CONTRACT_LABELS,
+  getCasinoTableById,
+  getHandWinBonus,
   getLevelWinBonus,
   UI_STRINGS,
   type PlayingCard,
@@ -1546,6 +1548,26 @@ export function GameTable() {
                   ? 'Mazzo esaurito: punteggi calcolati sulle carte rimaste.'
                   : `Ha chiuso ${view.players.find((p) => p.id === view.lastHandSummary?.closerId)?.name ?? ''}.`}
             </p>
+            {view.phase === 'HAND_END' && view.lastHandSummary.closerId === view.viewerId && view.totalHands >= 4 && (
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                  margin: '0 0 0.75rem',
+                  padding: '0.28rem 0.72rem',
+                  borderRadius: '999px',
+                  background: 'linear-gradient(135deg, rgba(239, 202, 130, 0.22), rgba(180, 130, 48, 0.14))',
+                  border: '1px solid rgba(239, 202, 130, 0.58)',
+                  color: '#ffe4aa',
+                  fontSize: '0.8rem',
+                  fontWeight: 700,
+                  boxShadow: '0 4px 14px rgba(0, 0, 0, 0.24)'
+                }}
+              >
+                {`🎁 +${getHandWinBonus(getCasinoTableById(st.activeMatchStake?.tableId ?? st.wallet.selectedTableId).entryFee, view.totalHands)} fiche bonus mano vinta!`}
+              </div>
+            )}
             <table className="score-table" style={{ marginBottom: '1rem' }}>
               <thead>
                 <tr>

@@ -1,0 +1,1093 @@
+/* Circolo Sanremo — Authentic Italian Card Club Home & Shell */
+
+/* ---------- Shell & Top Chrome ---------- */
+.app-shell.sanremo-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100cqh;
+  min-block-size: 100cqh;
+  overflow-x: hidden;
+  overflow-y: auto;
+  background: radial-gradient(ellipse 90% 70% at 50% 35%, #123528 0%, #0a2219 58%, #061610 100%);
+}
+
+html[data-theme='light'] .app-shell.sanremo-shell {
+  background: radial-gradient(ellipse 90% 70% at 50% 35%, #f3ecdc 0%, #e5dcc7 65%, #d6cbb2 100%);
+}
+
+.app-shell.sanremo-shell::before {
+  opacity: 0.03;
+}
+
+.lobby-header.sanremo-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: 0.5rem;
+  padding: 0.45rem max(0.85rem, var(--sa-right)) 0.45rem max(0.85rem, var(--sa-left));
+  background: linear-gradient(180deg, #332013 0%, #24160d 100%);
+  border-bottom: 1px solid rgba(195, 154, 75, 0.45);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.36);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+html[data-theme='light'] .lobby-header.sanremo-header {
+  background: linear-gradient(180deg, #4a2f1d 0%, #372214 100%);
+  color: #f8f1df;
+}
+
+.sanremo-profile-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-block-size: 34px;
+  padding: 0.2rem 0.65rem 0.2rem 0.25rem;
+  border-radius: 999px;
+  border: 1px solid rgba(195, 154, 75, 0.45);
+  background: #172f25;
+  color: #f8f0dc;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  min-width: 0;
+  max-width: 44cqw;
+  transition: transform 0.1s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.sanremo-profile-btn:hover {
+  border-color: #c39a4b;
+  background: #1d3c2f;
+}
+
+.sanremo-profile-btn:active {
+  transform: translateY(1px);
+}
+
+.sanremo-avatar {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(180deg, #d7b269 0%, #b08538 100%);
+  color: #24150b;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 0.78rem;
+  font-weight: 800;
+  box-shadow: inset 0 1px 0 rgba(255, 250, 235, 0.45);
+}
+
+.sanremo-player-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sanremo-level-tag {
+  flex: 0 0 auto;
+  padding: 0.08rem 0.42rem;
+  border-radius: 999px;
+  background: rgba(195, 154, 75, 0.18);
+  border: 1px solid rgba(195, 154, 75, 0.45);
+  color: #ead19a;
+  font-size: 0.7rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.sanremo-header-right {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+/* Override glassmorphism on bankroll bar inside Sanremo header */
+.sanremo-header .bankroll-bar {
+  flex-wrap: nowrap;
+  gap: 0.35rem;
+}
+
+.sanremo-header .bankroll-pill {
+  background: #132c22;
+  border: 1px solid rgba(195, 154, 75, 0.42);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  color: #f8f0dc;
+  min-block-size: 32px;
+  padding: 0.2rem 0.55rem;
+  font-size: 0.78rem;
+}
+
+.sanremo-header .bankroll-chips .bankroll-value {
+  color: #f8ebc8;
+}
+
+.sanremo-header .bankroll-claim-btn {
+  min-block-size: 32px;
+  padding: 0.2rem 0.6rem;
+  font-size: 0.74rem;
+  box-shadow: none;
+}
+
+.sanremo-header .bankroll-claim-btn.ready {
+  background: linear-gradient(180deg, #dfbc74 0%, #c39a4b 100%);
+  border-color: #ebd094;
+  color: #26170b;
+}
+
+.sanremo-header .bankroll-claim-btn.cooling {
+  background: #13261e;
+  border-color: rgba(195, 154, 75, 0.28);
+  color: #b7c4bc;
+}
+
+.sanremo-header .bankroll-level {
+  display: none;
+}
+
+.sanremo-settings-wrap {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.sanremo-gear-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  min-block-size: 34px;
+  min-inline-size: 34px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(195, 154, 75, 0.45);
+  background: #172f25;
+  color: #ead19a;
+  cursor: pointer;
+  transition: transform 0.1s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.sanremo-gear-btn:hover,
+.sanremo-gear-btn[aria-expanded='true'] {
+  border-color: #c39a4b;
+  background: #214234;
+}
+
+.sanremo-gear-btn:active {
+  transform: translateY(1px);
+}
+
+.sanremo-settings-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 80;
+  width: min(256px, 84cqw);
+  padding: 0.75rem;
+  border-radius: 14px;
+  background: #1b2f26;
+  border: 1.5px solid #c39a4b;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.5);
+  color: #f6eedb;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+html[data-theme='light'] .sanremo-settings-popover {
+  background: #fbf6ea;
+  color: #26180d;
+}
+
+.sanremo-popover-title {
+  margin: 0 0 0.15rem;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 0.9rem;
+  color: #e7c57c;
+  border-bottom: 1px solid rgba(195, 154, 75, 0.28);
+  padding-bottom: 0.35rem;
+}
+
+html[data-theme='light'] .sanremo-popover-title {
+  color: #6b4616;
+}
+
+.sanremo-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.sanremo-setting-btn,
+.sanremo-setting-select {
+  min-block-size: 30px;
+  padding: 0.2rem 0.55rem;
+  border-radius: 8px;
+  border: 1px solid rgba(195, 154, 75, 0.5);
+  background: #11231b;
+  color: #f8f0dc;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+html[data-theme='light'] .sanremo-setting-btn,
+html[data-theme='light'] .sanremo-setting-select {
+  background: #fffdf7;
+  color: #26180d;
+}
+
+/* ---------- 4-Tab Navigation ---------- */
+.sanremo-nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: nowrap;
+  gap: 0.35rem;
+  padding: 0.38rem max(0.75rem, var(--sa-right)) 0.38rem max(0.75rem, var(--sa-left));
+  background: #13251d;
+  border-bottom: 1px solid rgba(195, 154, 75, 0.26);
+}
+
+html[data-theme='light'] .sanremo-nav {
+  background: #efe7d5;
+  border-bottom-color: rgba(74, 47, 29, 0.22);
+}
+
+.sanremo-nav .nav-tab {
+  min-block-size: 34px;
+  padding: 0.34rem 0.9rem;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #b7c8bf;
+  font-size: 0.84rem;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: transform 0.1s ease, background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+html[data-theme='light'] .sanremo-nav .nav-tab {
+  color: #4a3726;
+}
+
+.sanremo-nav .nav-tab:hover {
+  color: #f8f0dc;
+  background: rgba(195, 154, 75, 0.1);
+}
+
+html[data-theme='light'] .sanremo-nav .nav-tab:hover {
+  color: #26180d;
+  background: rgba(74, 47, 29, 0.08);
+}
+
+.sanremo-nav .nav-tab[aria-current='page'] {
+  background: #274437;
+  border-color: #c39a4b;
+  color: #f6dc9f;
+}
+
+html[data-theme='light'] .sanremo-nav .nav-tab[aria-current='page'] {
+  background: #4a2f1d;
+  border-color: #c39a4b;
+  color: #fbf3de;
+}
+
+/* ---------- Main Area ---------- */
+.sanremo-shell .lobby-main {
+  flex: 1 1 auto;
+  width: min(1080px, 100%);
+  margin: 0 auto;
+  padding: 1rem max(1rem, var(--sa-right)) max(1.1rem, var(--sa-bottom)) max(1rem, var(--sa-left));
+  display: flex;
+  flex-direction: column;
+}
+
+.sanremo-shell .lobby-main.is-lobby {
+  justify-content: center;
+}
+
+/* ---------- Circolo Sanremo Home Table Stage ---------- */
+.sanremo-home-stage {
+  width: min(880px, 100%);
+  margin: 0 auto;
+  padding: 12px;
+  border-radius: 24px;
+  background: linear-gradient(155deg, #5d3b24 0%, #4a2f1d 48%, #321d10 100%);
+  border: 1px solid rgba(195, 154, 75, 0.55);
+  box-shadow:
+    0 22px 46px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(255, 229, 180, 0.2),
+    inset 0 -2px 0 rgba(20, 10, 4, 0.5);
+}
+
+.sanremo-baize {
+  border-radius: 15px;
+  padding: clamp(1.15rem, 2.2cqw, 2rem) clamp(1rem, 2.6cqw, 2.1rem);
+  background: radial-gradient(ellipse 85% 75% at 50% 42%, #1d5742 0%, #103b2c 58%, #0a281e 100%);
+  border: 1.5px solid #c39a4b;
+  box-shadow:
+    inset 0 0 0 5px rgba(9, 36, 27, 0.68),
+    inset 0 0 0 6px rgba(195, 154, 75, 0.26),
+    inset 0 14px 36px rgba(0, 0, 0, 0.34);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(0.95rem, 2cqh, 1.55rem);
+  position: relative;
+}
+
+/* Title + Table Selector Pill */
+.sanremo-title-row {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.65rem;
+  text-align: center;
+  width: 100%;
+}
+
+.sanremo-title-row .hero-title {
+  margin: 0;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-weight: 700;
+  font-size: clamp(1.65rem, 1.2rem + 1.9cqw, 2.55rem);
+  line-height: 1.08;
+  letter-spacing: -0.015em;
+  color: #faf2dd;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.42);
+}
+
+.active-saloon-chip.sanremo-table-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.38rem;
+  min-block-size: 32px;
+  padding: 0.26rem 0.85rem;
+  border-radius: 999px;
+  background: #23160d;
+  border: 1px solid #c39a4b;
+  box-shadow: 0 2px 0 #150c06, 0 4px 10px rgba(0, 0, 0, 0.28);
+  color: #f4e2b4;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.1s ease, background-color 0.15s ease;
+}
+
+.active-saloon-chip.sanremo-table-pill:hover {
+  background: #2f1e12;
+}
+
+.active-saloon-chip.sanremo-table-pill:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #150c06;
+}
+
+.sanremo-table-change {
+  color: #d6b164;
+  font-weight: 700;
+}
+
+/* ---------- 3 Tactile Mode Cards ---------- */
+.sanremo-modes-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  width: 100%;
+}
+
+.sanremo-mode-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 1.05rem 0.85rem 0.95rem;
+  border-radius: 14px;
+  cursor: pointer;
+  text-align: center;
+  transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.15s ease;
+  touch-action: manipulation;
+}
+
+.sanremo-mode-card:hover {
+  filter: brightness(1.03);
+}
+
+/* Ivory / Brass — Partita Completa */
+.sanremo-mode-card.is-full {
+  background: linear-gradient(180deg, #fcf7ea 0%, #f1e5c8 100%);
+  border: 1.5px solid #c39a4b;
+  color: #27180d;
+  box-shadow: 0 5px 0 #9d7732, 0 12px 22px rgba(0, 0, 0, 0.34);
+}
+
+.sanremo-mode-card.is-full:active {
+  transform: translateY(2px);
+  box-shadow: 0 3px 0 #9d7732, 0 6px 12px rgba(0, 0, 0, 0.28);
+}
+
+/* Deep Forest Emerald — Partita Veloce */
+.sanremo-mode-card.is-quick {
+  background: linear-gradient(180deg, #1d644b 0%, #124432 100%);
+  border: 1.5px solid #82be9f;
+  color: #faf3e0;
+  box-shadow: 0 5px 0 #09261b, 0 12px 22px rgba(0, 0, 0, 0.34);
+}
+
+.sanremo-mode-card.is-quick:active {
+  transform: translateY(2px);
+  box-shadow: 0 3px 0 #09261b, 0 6px 12px rgba(0, 0, 0, 0.28);
+}
+
+/* Deep Burgundy — Partita Singola */
+.sanremo-mode-card.is-single {
+  background: linear-gradient(180deg, #742130 0%, #4d131e 100%);
+  border: 1.5px solid #cfa07e;
+  color: #faf3e0;
+  box-shadow: 0 5px 0 #2e0910, 0 12px 22px rgba(0, 0, 0, 0.34);
+}
+
+.sanremo-mode-card.is-single:active {
+  transform: translateY(2px);
+  box-shadow: 0 3px 0 #2e0910, 0 6px 12px rgba(0, 0, 0, 0.28);
+}
+
+/* Fanned Mini Playing Cards */
+.sanremo-mini-fan {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 46px;
+  padding: 2px 4px;
+}
+
+.sanremo-mini-card {
+  width: 28px;
+  height: 40px;
+  border-radius: 5px;
+  background: #fffdf7;
+  border: 1px solid #d5cab0;
+  box-shadow: 0 3px 7px rgba(0, 0, 0, 0.28);
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 0.72rem;
+  font-weight: 800;
+  line-height: 1.02;
+  color: #1e1b18;
+  flex: 0 0 auto;
+}
+
+.sanremo-mini-card + .sanremo-mini-card {
+  margin-left: -9px;
+}
+
+.sanremo-mini-card.is-red {
+  color: #b91c1c;
+}
+
+.sanremo-mini-card.is-joker {
+  background: linear-gradient(180deg, #fffdf7 0%, #f7ecd1 100%);
+  border-color: #c39a4b;
+  color: #8f1d2c;
+}
+
+.sanremo-mini-fan .sanremo-mini-card:nth-child(1):not(:only-child) {
+  transform: rotate(-10deg) translateY(2px);
+}
+
+.sanremo-mini-fan .sanremo-mini-card:nth-child(2):not(:last-child) {
+  transform: translateY(-2px);
+  z-index: 2;
+}
+
+.sanremo-mini-fan .sanremo-mini-card:nth-child(2):last-child {
+  transform: rotate(9deg) translateY(1px);
+  z-index: 2;
+}
+
+.sanremo-mini-fan .sanremo-mini-card:nth-child(3) {
+  transform: rotate(10deg) translateY(2px);
+  z-index: 3;
+}
+
+.sanremo-mini-fan .sanremo-mini-card:only-child {
+  transform: rotate(-4deg);
+}
+
+.sanremo-mode-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.sanremo-mode-title {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.18;
+}
+
+.sanremo-mode-hands {
+  font-size: 0.8rem;
+  font-weight: 700;
+  opacity: 0.86;
+}
+
+.sanremo-mode-bonus {
+  display: inline-block;
+  margin-top: 0.12rem;
+  padding: 0.12rem 0.48rem;
+  border-radius: 999px;
+  font-size: 0.69rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.sanremo-mode-card.is-full .sanremo-mode-bonus {
+  background: rgba(195, 154, 75, 0.2);
+  color: #6b4714;
+}
+
+.sanremo-mode-card.is-quick .sanremo-mode-bonus {
+  background: rgba(255, 255, 255, 0.12);
+  color: #d6f5e5;
+}
+
+.sanremo-mode-card.is-single .sanremo-mode-bonus {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fce2d8;
+}
+
+.sanremo-resume-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-block-size: 38px;
+  padding: 0.42rem 1.05rem;
+  border-radius: 10px;
+  background: #23160d;
+  border: 1px solid #c39a4b;
+  box-shadow: 0 3px 0 #140b05;
+  color: #f8ebc8;
+  font-size: 0.86rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.08s ease, box-shadow 0.08s ease;
+}
+
+.sanremo-resume-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #140b05;
+}
+
+/* ---------- 5-Table Picker Modal ---------- */
+.sanremo-picker-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(6, 14, 10, 0.78);
+  display: grid;
+  place-items: center;
+  padding: max(12px, var(--sa-top)) max(12px, var(--sa-right)) max(12px, var(--sa-bottom)) max(12px, var(--sa-left));
+}
+
+.sanremo-picker-modal {
+  width: min(940px, 100%);
+  max-height: min(90cqh, 660px);
+  overflow-y: auto;
+  border-radius: 18px;
+  padding: 0.9rem;
+  background: #132c22;
+  border: 2px solid #c39a4b;
+  box-shadow: 0 24px 54px rgba(0, 0, 0, 0.65);
+  color: #f8f0dc;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.sanremo-picker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid rgba(195, 154, 75, 0.32);
+}
+
+.sanremo-picker-header h2 {
+  margin: 0;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1.15rem;
+  color: #f5db9c;
+}
+
+.sanremo-picker-close {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  min-block-size: 34px;
+  min-inline-size: 34px;
+  border-radius: 999px;
+  border: 1px solid rgba(195, 154, 75, 0.55);
+  background: #23160d;
+  color: #f8ebc8;
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sanremo-picker-modal .saloon-section {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  padding: 0;
+}
+
+/* ---------- Profile Hub ---------- */
+.profile-hub {
+  width: min(1040px, 100%);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.profile-hub-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding: 0.35rem;
+  border-radius: 14px;
+  background: #172d23;
+  border: 1px solid rgba(195, 154, 75, 0.4);
+}
+
+html[data-theme='light'] .profile-hub-tabs {
+  background: #ebe2ce;
+  border-color: rgba(74, 47, 29, 0.25);
+}
+
+.profile-hub-tab {
+  flex: 1 1 auto;
+  min-block-size: 36px;
+  padding: 0.42rem 0.9rem;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #bdd0c6;
+  font-weight: 700;
+  font-size: 0.86rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+}
+
+html[data-theme='light'] .profile-hub-tab {
+  color: #4a3726;
+}
+
+.profile-hub-tab[aria-selected='true'] {
+  background: #2b4e3e;
+  border-color: #c39a4b;
+  color: #f8ebc8;
+}
+
+html[data-theme='light'] .profile-hub-tab[aria-selected='true'] {
+  background: #4a2f1d;
+  border-color: #c39a4b;
+  color: #faf3e0;
+}
+
+.profile-hub-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1rem;
+}
+
+@container appview (min-width: 780px) {
+  .profile-hub-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+}
+
+.sanremo-club-card {
+  padding: 1.05rem 1.15rem;
+  border-radius: 16px;
+  background: #132a21;
+  border: 1px solid rgba(195, 154, 75, 0.42);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+}
+
+html[data-theme='light'] .sanremo-club-card {
+  background: #fcf8ee;
+  border-color: rgba(74, 47, 29, 0.28);
+  color: #24170c;
+}
+
+.sanremo-rules-subtoggle {
+  display: inline-flex;
+  gap: 0.35rem;
+  align-self: flex-start;
+  padding: 0.25rem;
+  border-radius: 10px;
+  background: #14281f;
+  border: 1px solid rgba(195, 154, 75, 0.35);
+}
+
+html[data-theme='light'] .sanremo-rules-subtoggle {
+  background: #e9dfca;
+}
+
+.sanremo-rules-subbtn {
+  min-block-size: 32px;
+  padding: 0.3rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sanremo-rules-subbtn[aria-pressed='true'] {
+  background: #c39a4b;
+  color: #24150b;
+}
+
+/* ---------- Portrait Phone (e.g. 393x852) ---------- */
+@container appview (max-width: 600px) and (orientation: portrait) {
+  .lobby-header.sanremo-header {
+    padding: 0.4rem max(0.55rem, var(--sa-right)) 0.4rem max(0.55rem, var(--sa-left));
+    gap: 0.35rem;
+  }
+
+  .sanremo-profile-btn {
+    max-width: 38cqw;
+    padding: 0.16rem 0.5rem 0.16rem 0.2rem;
+    font-size: 0.76rem;
+    gap: 0.32rem;
+  }
+
+  .sanremo-level-tag {
+    display: none;
+  }
+
+  .sanremo-header .bankroll-pill,
+  .sanremo-header .bankroll-claim-btn {
+    min-block-size: 29px;
+    padding: 0.15rem 0.45rem;
+    font-size: 0.72rem;
+  }
+
+  .sanremo-nav {
+    gap: 0.2rem;
+    padding: 0.32rem 0.45rem;
+  }
+
+  .sanremo-nav .nav-tab {
+    flex: 1 1 0;
+    justify-content: center;
+    padding: 0.32rem 0.35rem;
+    font-size: 0.76rem;
+    gap: 0.25rem;
+  }
+
+  .sanremo-shell .lobby-main {
+    padding: 0.75rem 0.75rem max(1rem, var(--sa-bottom));
+  }
+
+  .sanremo-home-stage {
+    padding: 8px;
+    border-radius: 18px;
+  }
+
+  .sanremo-baize {
+    padding: 1rem 0.85rem;
+    gap: 0.9rem;
+    border-radius: 12px;
+  }
+
+  .sanremo-modes-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .sanremo-mode-card {
+    flex-direction: row;
+    justify-content: flex-start;
+    text-align: left;
+    padding: 0.8rem 0.95rem;
+    gap: 0.9rem;
+  }
+
+  .sanremo-mini-fan {
+    width: 68px;
+    height: 40px;
+    flex: 0 0 68px;
+  }
+
+  .sanremo-mini-card {
+    width: 24px;
+    height: 34px;
+    font-size: 0.66rem;
+  }
+
+  .sanremo-mode-copy {
+    align-items: flex-start;
+  }
+}
+
+/* ---------- iPhone Landscape (852x393, 932x430, 667x375): ZERO Vertical Scroll ---------- */
+@container appview (orientation: landscape) and (max-height: 500px) {
+  .app-shell.sanremo-shell {
+    display: flex;
+    flex-direction: column;
+    height: 100cqh;
+    min-height: 0;
+    overflow: hidden;
+    padding: 0;
+  }
+
+  .app-shell.sanremo-shell .lobby-header.sanremo-header {
+    position: static;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    height: auto;
+    min-height: 38px;
+    overflow: visible;
+    padding: 3px max(0.65rem, var(--sa-right)) 3px max(0.65rem, var(--sa-left));
+    border-right: 0;
+    border-bottom: 1px solid rgba(195, 154, 75, 0.42);
+    background: linear-gradient(180deg, #332013 0%, #24160d 100%);
+  }
+
+  .app-shell.sanremo-shell .sanremo-profile-btn {
+    min-block-size: 28px;
+    padding: 0.12rem 0.5rem 0.12rem 0.18rem;
+    font-size: 0.74rem;
+    gap: 0.32rem;
+  }
+
+  .app-shell.sanremo-shell .sanremo-avatar {
+    width: 20px;
+    height: 20px;
+    font-size: 0.68rem;
+  }
+
+  .app-shell.sanremo-shell .sanremo-level-tag {
+    font-size: 0.65rem;
+    padding: 0.04rem 0.34rem;
+  }
+
+  .app-shell.sanremo-shell .bankroll-pill,
+  .app-shell.sanremo-shell .bankroll-claim-btn {
+    min-block-size: 28px;
+    padding: 0.12rem 0.45rem;
+    font-size: 0.72rem;
+  }
+
+  .app-shell.sanremo-shell .sanremo-gear-btn {
+    width: 28px;
+    height: 28px;
+    min-block-size: 28px;
+    min-inline-size: 28px;
+  }
+
+  .app-shell.sanremo-shell .sanremo-nav {
+    flex-direction: row;
+    justify-content: center;
+    padding: 3px max(0.65rem, var(--sa-right)) 3px max(0.65rem, var(--sa-left));
+    gap: 0.3rem;
+  }
+
+  .app-shell.sanremo-shell .sanremo-nav .nav-tab {
+    flex: 0 0 auto;
+    flex-direction: row;
+    min-height: 28px;
+    min-block-size: 28px;
+    padding: 0.18rem 0.72rem;
+    font-size: 0.74rem;
+    gap: 0.3rem;
+  }
+
+  .app-shell.sanremo-shell .sanremo-nav .nav-tab svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .app-shell.sanremo-shell .lobby-main {
+    flex: 1 1 0;
+    min-height: 0;
+    height: auto;
+    padding: 6px max(0.75rem, var(--sa-right)) max(6px, var(--sa-bottom)) max(0.75rem, var(--sa-left));
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  .app-shell.sanremo-shell .lobby-main.is-lobby {
+    overflow: hidden;
+    justify-content: center;
+    align-items: center;
+  }
+
+  .sanremo-home-stage {
+    width: min(760px, 100%);
+    padding: 6px;
+    border-radius: 16px;
+  }
+
+  .sanremo-baize {
+    padding: 8px 14px 10px;
+    gap: 8px;
+    border-radius: 11px;
+    box-shadow:
+      inset 0 0 0 3px rgba(9, 36, 27, 0.68),
+      inset 0 0 0 4px rgba(195, 154, 75, 0.24),
+      inset 0 8px 20px rgba(0, 0, 0, 0.3);
+  }
+
+  .sanremo-title-row {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.65rem;
+    text-align: left;
+  }
+
+  .sanremo-title-row .hero-title {
+    font-size: clamp(1.12rem, 2.35cqw, 1.48rem);
+  }
+
+  .active-saloon-chip.sanremo-table-pill {
+    min-block-size: 26px;
+    padding: 0.14rem 0.65rem;
+    font-size: 0.72rem;
+  }
+
+  .sanremo-modes-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .sanremo-mode-card {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: 0.55rem 0.5rem 0.52rem;
+    gap: 0.32rem;
+    border-radius: 11px;
+  }
+
+  .sanremo-mini-fan {
+    height: 36px;
+    padding: 0;
+  }
+
+  .sanremo-mini-card {
+    width: 22px;
+    height: 31px;
+    font-size: 0.62rem;
+    border-radius: 4px;
+  }
+
+  .sanremo-mini-card + .sanremo-mini-card {
+    margin-left: -7px;
+  }
+
+  .sanremo-mode-title {
+    font-size: 0.86rem;
+    line-height: 1.12;
+  }
+
+  .sanremo-mode-hands {
+    font-size: 0.7rem;
+  }
+
+  .sanremo-mode-bonus {
+    font-size: 0.62rem;
+    padding: 0.06rem 0.38rem;
+  }
+
+  .sanremo-resume-btn {
+    min-block-size: 28px;
+    padding: 0.22rem 0.75rem;
+    font-size: 0.74rem;
+  }
+
+  .sanremo-picker-modal {
+    max-height: calc(100cqh - 14px);
+    padding: 0.65rem;
+  }
+}
+
+@container appview (orientation: landscape) and (max-height: 385px) {
+  .sanremo-baize {
+    padding: 6px 12px 8px;
+    gap: 6px;
+  }
+
+  .sanremo-mini-fan {
+    height: 30px;
+  }
+
+  .sanremo-mini-card {
+    width: 20px;
+    height: 27px;
+    font-size: 0.56rem;
+  }
+
+  .sanremo-mode-card {
+    padding: 0.42rem 0.45rem;
+    gap: 0.22rem;
+  }
+
+  .sanremo-mode-title {
+    font-size: 0.8rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sanremo-profile-btn,
+  .sanremo-gear-btn,
+  .sanremo-nav .nav-tab,
+  .active-saloon-chip.sanremo-table-pill,
+  .sanremo-mode-card,
+  .sanremo-resume-btn {
+    transition: none !important;
+  }
+
+  .sanremo-mode-card:active,
+  .sanremo-resume-btn:active,
+  .active-saloon-chip.sanremo-table-pill:active {
+    transform: none !important;
+  }
+}

@@ -73,7 +73,7 @@ type MatchOptions = {
   singleContract?: OpeningContract;
   seed?: string;
 };
-export type ScreenMode = 'LOBBY' | 'TABLE' | 'ONLINE' | 'TOURNAMENT' | 'BOTS' | 'RULES' | 'STATS' | 'TUTORIAL';
+export type ScreenMode = 'LOBBY' | 'TABLE' | 'ONLINE' | 'TOURNAMENT' | 'PROFILE' | 'RULES' | 'STATS' | 'TUTORIAL';
 export type GamePace = 'REALISTIC' | 'RELAXED' | 'FAST';
 
 export interface BotActivity {
@@ -192,6 +192,7 @@ interface AppState {
   wallet: PlayerWalletState;
   activeMatchStake: { tableId: string; entryFee: number; matchId: string | null } | null;
   lastMatchReward: MatchRewardSummary | null;
+  pendingLobbyReward: MatchRewardSummary | null;
   stats: PersonalStats;
   replays: ReplayRecord[];
   tournament: { size: 8 | 16; matches: TournamentMatch[]; championName: string | null } | null;
@@ -221,6 +222,7 @@ interface AppState {
 
   // Actions
   setScreen: (s: ScreenMode) => void;
+  dismissLobbyReward: () => void;
   setAccountModalOpen: (open: boolean) => void;
   registerAccount: (payload: { username: string; provider: AuthProvider }) => Promise<{ ok: boolean; error?: string }>;
   setPref: <K extends 'playerName' | 'locale' | 'theme' | 'colorblind' | 'soundOn' | 'hapticsOn' | 'cardBack' | 'difficulty' | 'tutorEnabled' | 'autoCoachEnabled' | 'gamePace'>(k: K, v: AppState[K]) => void;
@@ -375,6 +377,7 @@ export const useGameStore = create<AppState>()(
       wallet: { ...INITIAL_WALLET_STATE },
       activeMatchStake: null,
       lastMatchReward: null,
+      pendingLobbyReward: null,
       stats: INITIAL_STATS,
       replays: [],
       tournament: null,
@@ -414,6 +417,8 @@ export const useGameStore = create<AppState>()(
       },
 
       setScreen: (s) => set({ screen: s }),
+
+      dismissLobbyReward: () => set({ pendingLobbyReward: null }),
 
       setAccountModalOpen: (open) => set({ accountModalOpen: open }),
 
@@ -994,6 +999,7 @@ export const useGameStore = create<AppState>()(
         let replays = st.replays;
         let nextWallet = st.wallet;
         let nextMatchReward = st.lastMatchReward;
+        let nextPendingLobbyReward = st.pendingLobbyReward;
 
         // Track daily progress & stats on transitions
         const today = todayKey();
@@ -1079,6 +1085,7 @@ export const useGameStore = create<AppState>()(
             });
           const placement = Math.max(1, sortedStanding.findIndex((p) => p.id === 'human') + 1);
           const tableId = st.activeMatchStake?.tableId ?? st.wallet.selectedTableId ?? CASINO_TABLES[0]!.id;
+          const handsWon = nextGame.handHistory.filter((h) => h.closerId === 'human').length;
           const settlement = computeMatchSettlement({
             matchId: nextGame.matchId,
             wallet: st.wallet,
@@ -1086,10 +1093,12 @@ export const useGameStore = create<AppState>()(
             won,
             placement,
             totalHands: nextGame.rules.totalHands,
+            handsWon,
             closedInHand: Boolean(nextGame.lastHandSummary?.closedInHand && nextGame.lastHandSummary?.closerId === 'human')
           });
           nextWallet = settlement.wallet;
           nextMatchReward = settlement.reward;
+          nextPendingLobbyReward = settlement.reward;
           if (settlement.reward.leveledUp) {
             st.setToast(`🎉 Livello ${settlement.reward.newLevel}! Nuovo bonus: +${getLevelWinBonus(settlement.reward.newLevel)} Fiche`);
           }
@@ -1121,6 +1130,7 @@ export const useGameStore = create<AppState>()(
           replays,
           wallet: nextWallet,
           lastMatchReward: nextMatchReward,
+          pendingLobbyReward: nextPendingLobbyReward,
           lastTableAction: nextLastAction,
           botActivity: nextGame.handNumber === prevHandNumber &&
             (nextGame.phase === 'PLAY' || nextGame.phase === 'DRAW') &&

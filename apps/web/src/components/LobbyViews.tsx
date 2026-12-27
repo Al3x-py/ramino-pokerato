@@ -1,13 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
-  Dices,
   RotateCcw,
-  Play,
   Share2,
   Shield,
   Sliders,
-  Sparkles,
   Trophy,
   UserCheck,
   Users
@@ -17,7 +14,6 @@ import {
   ARCHETYPE_LABELS,
   CASINO_TABLES,
   CONTRACT_LABELS,
-  FREE_BONUS_CHIPS,
   getCasinoTableById,
   getLeagueForElo,
   getLevelFromTrophies,
@@ -30,7 +26,6 @@ import { RULES_PRESETS } from '@ramino/engine';
 import { BOT_ROSTER } from '@ramino/bots';
 import { useGameStore } from '../store';
 import { BotAvatar } from './BotAvatar';
-import { CasinoBankrollBar } from './CasinoBankrollBar';
 import { CasinoSaloonSelector } from './CasinoSaloonSelector';
 
 const PROVIDER_LABELS = {
@@ -41,154 +36,304 @@ const PROVIDER_LABELS = {
 
 export function HomeLobbyView() {
   const st = useGameStore();
-  const league = getLeagueForElo(st.offlineElo);
+  const [tablePickerOpen, setTablePickerOpen] = useState(false);
   const lvlInfo = getLevelFromTrophies(st.wallet.trophies);
   const lvlWinBonus = getLevelWinBonus(lvlInfo.level);
   const activeTable = getCasinoTableById(st.wallet.selectedTableId);
-  const providerLabel = PROVIDER_LABELS[st.account?.provider ?? 'guest'];
   const isAdmin = isAdminAccount(st.playerName);
 
+  useEffect(() => {
+    if (!tablePickerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setTablePickerOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [tablePickerOpen]);
+
+  return (
+    <>
+      <section className="sanremo-home-stage" aria-label="Tavolo principale Circolo Sanremo">
+        <div className="sanremo-baize">
+          <div className="sanremo-title-row">
+            <h1 className="hero-title">Ramino Pokerato</h1>
+            <button
+              type="button"
+              className="active-saloon-chip sanremo-table-pill"
+              data-testid="open-table-picker"
+              aria-label={`${activeTable.nameIt} — Cambia tavolo`}
+              onClick={() => setTablePickerOpen(true)}
+            >
+              <span aria-hidden="true">{activeTable.badge}</span>
+              <span>{activeTable.nameIt.split(' ')[0]} · {activeTable.entryFee.toLocaleString('it-IT')} ·</span>
+              <span className="sanremo-table-change">{st.locale === 'en' ? 'Change ›' : 'Cambia ›'}</span>
+            </button>
+          </div>
+
+          <div className="sanremo-modes-grid">
+            <button
+              type="button"
+              className="sanremo-mode-card is-full"
+              onClick={() => st.startOfflineMatch({ quick: false })}
+            >
+              <span className="sanremo-mini-fan" aria-hidden="true">
+                <span className="sanremo-mini-card is-red">K♥</span>
+                <span className="sanremo-mini-card">A♠</span>
+                <span className="sanremo-mini-card is-red">Q♦</span>
+              </span>
+              <span className="sanremo-mode-copy">
+                <span className="sanremo-mode-title">Partita Completa</span>
+                <span className="sanremo-mode-hands">(8 Mani)</span>
+                <span className="sanremo-mode-bonus">+15%/mano · 1.8×</span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="sanremo-mode-card is-quick"
+              onClick={() => st.startOfflineMatch({ quick: true })}
+            >
+              <span className="sanremo-mini-fan" aria-hidden="true">
+                <span className="sanremo-mini-card">7♣</span>
+                <span className="sanremo-mini-card">8♣</span>
+              </span>
+              <span className="sanremo-mode-copy">
+                <span className="sanremo-mode-title">Partita Veloce</span>
+                <span className="sanremo-mode-hands">(4 Mani)</span>
+                <span className="sanremo-mode-bonus">+15%/mano · 1.35×</span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="sanremo-mode-card is-single"
+              onClick={() => st.startSingleMatchExtraction()}
+            >
+              <span className="sanremo-mini-fan" aria-hidden="true">
+                <span className="sanremo-mini-card is-joker">★J</span>
+              </span>
+              <span className="sanremo-mode-copy">
+                <span className="sanremo-mode-title">Partita Singola</span>
+                <span className="sanremo-mode-hands">(1 Mano)</span>
+              </span>
+            </button>
+          </div>
+
+          {st.localGame && st.localGame.phase !== 'MATCH_END' && (
+            <button type="button" className="sanremo-resume-btn" onClick={() => st.resumeSavedMatch()}>
+              <RotateCcw size={15} aria-hidden="true" />
+              {st.localGame.rules.isSingleMatch || st.localGame.rules.totalHands === 1
+                ? `Riprendi Singola · ${CONTRACT_LABELS[st.localGame.rules.handContracts[0] ?? 'PAIR'].it}`
+                : `Riprendi Mano ${st.localGame.handNumber}/${st.localGame.rules.totalHands}`}
+            </button>
+          )}
+        </div>
+      </section>
+
+      {tablePickerOpen && (
+        <div
+          className="sanremo-picker-backdrop"
+          onClick={() => setTablePickerOpen(false)}
+        >
+          <div
+            className="sanremo-picker-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label={st.locale === 'en' ? 'Choose Club Table' : 'Scegli il Tavolo del Circolo'}
+            data-testid="table-picker-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="sanremo-picker-header">
+              <h2>{st.locale === 'en' ? 'Choose Club Table' : 'Scegli il Tavolo del Circolo'}</h2>
+              <button
+                type="button"
+                className="sanremo-picker-close"
+                aria-label={st.locale === 'en' ? 'Close' : 'Chiudi'}
+                onClick={() => setTablePickerOpen(false)}
+              >
+                ✕
+              </button>
+            </div>
+            <CasinoSaloonSelector
+              tables={CASINO_TABLES}
+              selectedTableId={st.wallet.selectedTableId}
+              playerLevel={isAdmin ? 100 : lvlInfo.level}
+              playerChips={isAdmin ? 999_999_999 : st.wallet.chips}
+              levelWinBonus={lvlWinBonus}
+              locale={st.locale}
+              onSelectTable={(id) => {
+                if (st.selectCasinoTable(id)) setTablePickerOpen(false);
+              }}
+            />
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+export function ProfileHubView({
+  initialTab = 'overview'
+}: {
+  initialTab?: 'overview' | 'stats' | 'rules' | 'tutorial';
+}) {
+  const st = useGameStore();
+  const [tab, setTab] = useState<'overview' | 'stats' | 'rules'>(
+    initialTab === 'stats' ? 'stats' : initialTab === 'rules' || initialTab === 'tutorial' ? 'rules' : 'overview'
+  );
+  const [rulesSubTab, setRulesSubTab] = useState<'rules' | 'tutorial'>(
+    initialTab === 'tutorial' ? 'tutorial' : 'rules'
+  );
+
+  useEffect(() => {
+    if (initialTab === 'stats') {
+      setTab('stats');
+    } else if (initialTab === 'rules' || initialTab === 'tutorial') {
+      setTab('rules');
+      setRulesSubTab(initialTab);
+    } else {
+      setTab('overview');
+    }
+  }, [initialTab]);
+
+  const league = getLeagueForElo(st.offlineElo);
+  const lvlInfo = getLevelFromTrophies(st.wallet.trophies);
+  const providerLabel = PROVIDER_LABELS[st.account?.provider ?? 'guest'];
   const today = new Date().toISOString().slice(0, 10);
   const daily = st.stats.dailyProgress.date === today ? st.stats.dailyProgress : { plays: 0, buys: 0, opens: 0 };
 
   return (
-    <div className="lobby-grid">
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-        {/* Personalized Club Hero */}
-        <section className="glass-panel hero-card">
-          <div className="club-emblem" aria-hidden="true">♠</div>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              className="badge badge-gold"
-              style={{ cursor: 'pointer', padding: '0.24rem 0.65rem' }}
-              onClick={() => st.setAccountModalOpen(true)}
-            >
-              <UserCheck size={13} aria-hidden="true" /> {st.playerName} · {providerLabel}
-            </button>
-            <span className="badge badge-emerald">Lv. {lvlInfo.level} · {(st.wallet.xp ?? 0).toLocaleString('it-IT')} XP</span>
-          </div>
-          <h1 className="hero-title">Ramino Pokerato</h1>
-          <div className="active-saloon-chip">
-            <span>{activeTable.badge} <strong>{activeTable.nameIt}</strong></span>
-            <span>· Ingresso <strong>{activeTable.entryFee.toLocaleString('it-IT')}</strong></span>
-            <span>· Vincita <strong>{(activeTable.tablePrize + lvlWinBonus).toLocaleString('it-IT')}</strong></span>
-          </div>
-          <div className="cta-row game-modes">
-            <button
-              type="button"
-              className="btn btn-gold"
-              style={{ fontSize: '1rem', padding: '0.72rem 1.25rem' }}
-              onClick={() => st.startOfflineMatch({ quick: false })}
-            >
-              <Play size={18} aria-hidden="true" /> Partita Completa <span className="mode-length">(8 Mani)</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => st.startOfflineMatch({ quick: true })}
-            >
-              <Sparkles size={18} aria-hidden="true" /> Partita Veloce <span className="mode-length">(4 Mani)</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost single-match-cta"
-              onClick={() => st.startSingleMatchExtraction()}
-            >
-              <Dices size={18} aria-hidden="true" /> Partita Singola <span className="mode-length">(1 Mano)</span>
-            </button>
-            {st.localGame && st.localGame.phase !== 'MATCH_END' && (
-              <button type="button" className="btn btn-ghost" onClick={() => st.resumeSavedMatch()}>
-                <RotateCcw size={17} aria-hidden="true" />
-                {st.localGame.rules.isSingleMatch || st.localGame.rules.totalHands === 1
-                  ? `Riprendi Singola · ${CONTRACT_LABELS[st.localGame.rules.handContracts[0] ?? 'PAIR'].it}`
-                  : `Riprendi Mano ${st.localGame.handNumber}/${st.localGame.rules.totalHands}`}
-              </button>
-            )}
-          </div>
-        </section>
-
-        {/* 8 Ball Pool Style Casino Saloons + Compact Bankroll on Mobile Landscape */}
-        <section className="glass-panel saloon-wrapper-panel" style={{ padding: '0.85rem' }}>
-          <div className="compact-bankroll-slot" style={{ marginBottom: '0.55rem' }}>
-            <CasinoBankrollBar
-              compact
-              chips={st.wallet.chips}
-              trophies={st.wallet.trophies}
-              level={lvlInfo.level}
-              progressPct={lvlInfo.progressPct}
-              levelWinBonus={lvlWinBonus}
-              lastFreeClaimAt={st.wallet.lastFreeClaimAt}
-              freeBonusChips={FREE_BONUS_CHIPS}
-              isAdmin={isAdmin}
-              onClaimFreeChips={st.claimFreeChips}
-            />
-          </div>
-          <CasinoSaloonSelector
-            tables={CASINO_TABLES}
-            selectedTableId={st.wallet.selectedTableId}
-            playerLevel={isAdmin ? 100 : lvlInfo.level}
-            playerChips={isAdmin ? 999_999_999 : st.wallet.chips}
-            levelWinBonus={lvlWinBonus}
-            locale={st.locale}
-            onSelectTable={st.selectCasinoTable}
-          />
-        </section>
+    <div className="profile-hub">
+      <div className="profile-hub-tabs" role="tablist" aria-label="Sezioni Profilo">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'overview'}
+          className="profile-hub-tab"
+          onClick={() => setTab('overview')}
+        >
+          <UserCheck size={15} aria-hidden="true" /> Missioni &amp; Profilo
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'stats'}
+          className="profile-hub-tab"
+          onClick={() => setTab('stats')}
+        >
+          <Trophy size={15} aria-hidden="true" /> Statistiche
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'rules'}
+          className="profile-hub-tab"
+          onClick={() => setTab('rules')}
+        >
+          <BookOpen size={15} aria-hidden="true" /> Regole &amp; Tutorial
+        </button>
       </div>
 
-      {/* Right Side Panel */}
-      <aside style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-        <section className="glass-panel" style={{ padding: '1rem' }}>
-          <h2 style={{ margin: '0 0 0.65rem', fontSize: '1.05rem', color: '#fbbf24' }}>Missioni Giornaliere</h2>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', fontSize: '0.84rem' }}>
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                <span>Apri 3 mani</span>
-                <strong>{Math.min(3, daily.opens)}/3</strong>
+      {tab === 'overview' && (
+        <div className="profile-hub-grid">
+          <section className="sanremo-club-card">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.6rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: '1.1rem', color: '#f4d998' }}>Il tuo Profilo</h2>
+                <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                  {st.playerName} · {providerLabel}
+                </div>
               </div>
-              <div className="progress-track"><div className="progress-fill" style={{ width: `${Math.min(100, (daily.opens / 3) * 100)}%` }} /></div>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ fontSize: '0.78rem', padding: '0.32rem 0.7rem' }}
+                onClick={() => st.setAccountModalOpen(true)}
+              >
+                <UserCheck size={14} aria-hidden="true" /> Account
+              </button>
             </div>
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                <span>Compra 2 carte con COMPRO!</span>
-                <strong>{Math.min(2, daily.buys)}/2</strong>
-              </div>
-              <div className="progress-track"><div className="progress-fill" style={{ width: `${Math.min(100, (daily.buys / 2) * 100)}%` }} /></div>
-            </div>
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                <span>Completa 1 partita</span>
-                <strong>{Math.min(1, daily.plays)}/1</strong>
-              </div>
-              <div className="progress-track"><div className="progress-fill" style={{ width: `${Math.min(100, daily.plays * 100)}%` }} /></div>
-            </div>
-          </div>
-        </section>
 
-        <section className="glass-panel" style={{ padding: '1rem' }}>
-          <h2 style={{ margin: '0 0 0.6rem', fontSize: '1.05rem' }}>Il tuo Profilo</h2>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem', marginBottom: '0.8rem' }}>
-            <div className="bot-card">
-              <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>ELO Offline</span>
-              <strong style={{ fontSize: '1.25rem', color: league.color }}>{st.offlineElo}</strong>
-              <span style={{ fontSize: '0.72rem' }}>Lega {league.labelIt}</span>
+            <div style={{ marginBottom: '0.85rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', marginBottom: 4 }}>
+                <strong>Livello {lvlInfo.level}</strong>
+                <span>{(st.wallet.xp ?? 0).toLocaleString('it-IT')} XP · 🏆 {st.wallet.trophies.toLocaleString('it-IT')}</span>
+              </div>
+              <div className="progress-track">
+                <div className="progress-fill" style={{ width: `${Math.max(0, Math.min(100, lvlInfo.progressPct))}%` }} />
+              </div>
             </div>
-            <div className="bot-card">
-              <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Chiusure in mano</span>
-              <strong style={{ fontSize: '1.25rem', color: '#4edea3' }}>{st.stats.handCloseWins}</strong>
-              <span style={{ fontSize: '0.72rem' }}>{st.stats.matchesWon}/{st.stats.matchesPlayed} vinte</span>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
+              <div className="bot-card">
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>ELO Offline</span>
+                <strong style={{ fontSize: '1.25rem', color: league.color }}>{st.offlineElo}</strong>
+                <span style={{ fontSize: '0.72rem' }}>Lega {league.labelIt}</span>
+              </div>
+              <div className="bot-card">
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Chiusure in mano</span>
+                <strong style={{ fontSize: '1.25rem', color: '#4edea3' }}>{st.stats.handCloseWins}</strong>
+                <span style={{ fontSize: '0.72rem' }}>{st.stats.matchesWon}/{st.stats.matchesPlayed} vinte</span>
+              </div>
             </div>
-          </div>
-          <div className="cta-row">
-            <button type="button" className="btn btn-ghost" style={{ flex: 1 }} onClick={() => st.setScreen('TUTORIAL')}>
-              <BookOpen size={15} /> Tutorial
+          </section>
+
+          <section className="sanremo-club-card">
+            <h2 style={{ margin: '0 0 0.75rem', fontSize: '1.1rem', color: '#f4d998' }}>Missioni Giornaliere</h2>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.8rem', fontSize: '0.84rem' }}>
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                  <span>Apri 3 mani</span>
+                  <strong>{Math.min(3, daily.opens)}/3</strong>
+                </div>
+                <div className="progress-track"><div className="progress-fill" style={{ width: `${Math.min(100, (daily.opens / 3) * 100)}%` }} /></div>
+              </div>
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                  <span>Compra 2 carte con COMPRO!</span>
+                  <strong>{Math.min(2, daily.buys)}/2</strong>
+                </div>
+                <div className="progress-track"><div className="progress-fill" style={{ width: `${Math.min(100, (daily.buys / 2) * 100)}%` }} /></div>
+              </div>
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                  <span>Completa 1 partita</span>
+                  <strong>{Math.min(1, daily.plays)}/1</strong>
+                </div>
+                <div className="progress-track"><div className="progress-fill" style={{ width: `${Math.min(100, daily.plays * 100)}%` }} /></div>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {tab === 'stats' && <StatsAndReplayView />}
+
+      {tab === 'rules' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+          <div className="sanremo-rules-subtoggle">
+            <button
+              type="button"
+              className="sanremo-rules-subbtn"
+              aria-pressed={rulesSubTab === 'rules'}
+              onClick={() => setRulesSubTab('rules')}
+            >
+              <Sliders size={14} style={{ verticalAlign: 'middle', marginRight: 4 }} aria-hidden="true" />
+              Regole della Casa
             </button>
-            <button type="button" className="btn btn-ghost" style={{ flex: 1 }} onClick={() => st.setScreen('RULES')}>
-              <Sliders size={15} /> Regole Casa
+            <button
+              type="button"
+              className="sanremo-rules-subbtn"
+              aria-pressed={rulesSubTab === 'tutorial'}
+              onClick={() => setRulesSubTab('tutorial')}
+            >
+              <BookOpen size={14} style={{ verticalAlign: 'middle', marginRight: 4 }} aria-hidden="true" />
+              Tutorial Interattivo
             </button>
           </div>
-        </section>
-      </aside>
+          {rulesSubTab === 'rules' ? <RulesEditorView /> : <TutorialView />}
+        </div>
+      )}
     </div>
   );
 }

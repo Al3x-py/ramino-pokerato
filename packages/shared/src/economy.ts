@@ -49,6 +49,9 @@ export interface MatchRewardSummary {
   entryFee: number;
   tablePrize: number;
   levelBonus: number;
+  handsWon: number;
+  handBonusChips: number;
+  modeMultiplier: number;
   totalChipsAwarded: number;
   trophiesAwarded: number;
   newChips: number;
@@ -173,6 +176,16 @@ export function getLevelWinBonus(level: number): number {
   return 100 + band * 50;
 }
 
+export function getHandWinBonus(entryFee: number, totalHands: number): number {
+  return totalHands >= 4 ? Math.round(entryFee * 0.15) : 0;
+}
+
+export function getModePrizeMultiplier(totalHands: number): number {
+  if (totalHands >= 8) return 1.8;
+  if (totalHands >= 4) return 1.35;
+  return 1.0;
+}
+
 export function trophiesRequiredForLevel(level: number): number {
   if (!Number.isFinite(level) || level <= 1) return 0;
   const n = Math.min(MAX_PLAYER_LEVEL, Math.floor(level)) - 1;
@@ -291,12 +304,23 @@ export function computeMatchSettlement(params: {
   won: boolean;
   placement: number;
   totalHands: number;
+  handsWon?: number;
   closedInHand?: boolean;
 }): { wallet: PlayerWalletState; reward: MatchRewardSummary } {
   const table = getCasinoTableById(params.tableId);
   const prevInfo = getLevelFromTrophies(params.wallet.trophies);
   const prevLevel = prevInfo.level;
   const currentXp = params.wallet.xp ?? 0;
+  const modeMultiplier = getModePrizeMultiplier(params.totalHands);
+  const safeHandsWon = Math.max(
+    0,
+    Math.min(
+      params.totalHands,
+      Math.floor(params.handsWon ?? (params.won && params.totalHands === 1 ? 1 : 0))
+    )
+  );
+  const handBonusChips =
+    params.totalHands >= 4 ? safeHandsWon * getHandWinBonus(table.entryFee, params.totalHands) : 0;
 
   if (params.wallet.lastSettledMatchId === params.matchId) {
     return {
@@ -313,6 +337,9 @@ export function computeMatchSettlement(params: {
         entryFee: table.entryFee,
         tablePrize: 0,
         levelBonus: 0,
+        handsWon: 0,
+        handBonusChips: 0,
+        modeMultiplier,
         totalChipsAwarded: 0,
         trophiesAwarded: 0,
         newChips: params.wallet.chips,
@@ -333,13 +360,16 @@ export function computeMatchSettlement(params: {
   let trophiesAwarded = 0;
 
   if (params.won) {
-    tablePrize = table.tablePrize;
+    tablePrize = Math.round(table.tablePrize * modeMultiplier);
     levelBonus = getLevelWinBonus(prevLevel);
-    totalChipsAwarded = tablePrize + levelBonus;
+    totalChipsAwarded = tablePrize + levelBonus + handBonusChips;
     const durationMult = params.totalHands >= 8 ? 1.6 : params.totalHands >= 4 ? 1.25 : 1.0;
     trophiesAwarded =
       Math.round(table.winTrophies * durationMult) + (params.closedInHand ? 15 : 0);
   } else {
+    tablePrize = 0;
+    levelBonus = 0;
+    totalChipsAwarded = handBonusChips;
     const baseTrophies =
       params.placement === 2
         ? table.playTrophies
@@ -382,6 +412,9 @@ export function computeMatchSettlement(params: {
       entryFee: table.entryFee,
       tablePrize,
       levelBonus,
+      handsWon: safeHandsWon,
+      handBonusChips,
+      modeMultiplier,
       totalChipsAwarded,
       trophiesAwarded,
       newChips,

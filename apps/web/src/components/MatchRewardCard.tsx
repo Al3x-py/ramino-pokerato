@@ -10,6 +10,7 @@ export interface MatchRewardCardData {
   totalChipsAwarded: number;
   tablePrize: number;
   levelBonus: number;
+  handBonusChips?: number;
   prevLevel: number;
   newLevel: number;
   leveledUp: boolean;
@@ -71,6 +72,11 @@ export function MatchRewardCard(props: MatchRewardCardProps) {
             title={`${reward.tablePrize} Tavolo + ${reward.levelBonus} Bonus Lv.${reward.prevLevel}`}
           >
             <span>🪙 +{reward.totalChipsAwarded}</span>
+          </span>
+        )}
+        {(reward.handBonusChips ?? 0) > 0 && (
+          <span className="mrc-badge mrc-badge-chips">
+            <span>+{(reward.handBonusChips ?? 0).toLocaleString('it-IT')} bonus mani</span>
           </span>
         )}
       </div>
