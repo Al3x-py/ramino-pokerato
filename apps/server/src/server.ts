@@ -149,7 +149,7 @@ export interface RaminoServerInstance {
   shutdown: () => void;
 }
 
-export function createRaminoServer(): RaminoServerInstance {
+export function createRaminoServer(serveWeb?: (req: IncomingMessage, res: ServerResponse) => void): RaminoServerInstance {
   const rooms = new Map<string, Room>();
   const socketToRoom = new WeakMap<WebSocket, { room: Room; seatId: string }>();
 
@@ -488,6 +488,10 @@ export function createRaminoServer(): RaminoServerInstance {
       return;
     }
 
+    if (serveWeb && !url.pathname.startsWith('/api/') && (req.method === 'GET' || req.method === 'HEAD')) {
+      serveWeb(req, res);
+      return;
+    }
     res.writeHead(404, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: 'Not found' }));
   });
