@@ -293,9 +293,13 @@ export function GameTable() {
   const [hoveredMeldId, setHoveredMeldId] = useState<string | null>(null);
   const [inspectedMeldId, setInspectedMeldId] = useState<string | null>(null);
   const [panoramic, setPanoramic] = useState(false);
-  const finger = useRef<{ id: string; x: number; y: number; scroll?: number; preview?: HTMLElement } | null>(null);
+  const finger = useRef<{ id: string; x: number; y: number; scroll?: number; preview?: HTMLElement; frame?: number } | null>(null);
   const suppressClick = useRef<string | null>(null);
-  useEffect(() => () => { finger.current?.preview?.remove(); }, []);
+  useEffect(() => () => {
+    const drag = finger.current;
+    if (drag?.frame !== undefined) cancelAnimationFrame(drag.frame);
+    drag?.preview?.remove();
+  }, []);
   const [hesitationSec, setHesitationSec] = useState(0);
   const [coachDismissedKey, setCoachDismissedKey] = useState<string | null>(null);
   const [showTurnSplash, setShowTurnSplash] = useState(false);
@@ -608,6 +612,7 @@ export function GameTable() {
     const drag = finger.current;
     finger.current = null;
     if (!drag?.preview) return;
+    if (drag.frame !== undefined) cancelAnimationFrame(drag.frame);
     drag.preview.remove();
     setDraggedCardId(null);
     setHoveredMeldId(null);
@@ -1059,10 +1064,18 @@ export function GameTable() {
                 d.preview = makePreview(d.id, e.currentTarget);
                 setDraggedCardId(d.id);
               }
-              d.preview.style.translate = `calc(${t.clientX}px - 50%) calc(${t.clientY}px - 95%)`;
-              const under = document.elementFromPoint(t.clientX, t.clientY);
-              const mid = under?.closest<HTMLElement>('[data-meld-id]')?.dataset.meldId ?? null;
-              setHoveredMeldId((prev) => (prev === mid ? prev : mid));
+              // Once dragging, reuse the origin as the latest position for the next frame.
+              d.x = t.clientX;
+              d.y = t.clientY;
+              if (d.frame !== undefined) return;
+              d.frame = requestAnimationFrame(() => {
+                d.frame = undefined;
+                if (finger.current !== d || !d.preview) return;
+                const under = document.elementFromPoint(d.x, d.y);
+                const mid = under?.closest<HTMLElement>('[data-meld-id]')?.dataset.meldId ?? null;
+                d.preview.style.translate = `calc(${d.x}px - 50%) calc(${d.y}px - 95%)`;
+                setHoveredMeldId(mid);
+              });
             }}
             onTouchCancel={() => finishTouch()}
             onTouchEnd={e => finishTouch(e.changedTouches[0])}>

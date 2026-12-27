@@ -106,6 +106,20 @@ function triggerIosSwitchHaptic(): void {
 
 export function haptic(pattern: number | number[], enabled: boolean): void {
   if (!enabled || typeof navigator === 'undefined') return;
+  if (typeof window !== 'undefined' && window.location.protocol === 'file:') {
+    type NativeWindow = Window & {
+      webkit?: { messageHandlers?: { raminoHaptic?: { postMessage(event: 'notify' | 'open'): void } } };
+    };
+    const handler = (window as NativeWindow).webkit?.messageHandlers?.raminoHaptic;
+    if (handler) {
+      try {
+        handler.postMessage(Array.isArray(pattern) ? 'notify' : 'open');
+        return;
+      } catch {
+        // Keep the web fallback available if the native view is closing.
+      }
+    }
+  }
   if (typeof navigator.vibrate === 'function') {
     try {
       navigator.vibrate(pattern);

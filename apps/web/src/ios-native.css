@@ -196,14 +196,14 @@ html.is-table #root {
   .hero-card .cta-row {display:grid;grid-template-columns:minmax(0,1fr);gap:9px;margin:0}
   .hero-card .btn {min-height:44px}
   .table-shell .table-topbar {min-height:40px;max-height:42px;flex-wrap:nowrap;padding:1px 5px}
-  .table-topbar .btn-icon {min-width:37px;min-height:37px}
+  .table-topbar .btn-icon {min-width:40px;min-height:38px}
   .table-topbar .pace-btn {min-height:35px!important}
   .table-topbar .contract-title {font-size:13px}
   .hand-dock .hand-cards-strip>.playing-card {width:54px;height:73px}
   .hand-dock .hand-cards-strip>.playing-card+.playing-card {margin-left:clamp(-25px,calc(6cqw - 64px),-9px)}
-  .hand-dock .hand-cards-strip .playing-card .card-corner {font-size:15px}
+  .hand-dock .hand-cards-strip .playing-card .card-corner {font-size:clamp(15px,4.1cqh,17px);font-variant-numeric:tabular-nums}
   .hand-dock .hand-dock-play-bar .btn,.buy-banner .btn {min-height:36px;font-size:13px}
-  .hand-dock .hand-dock-status-bar .btn {min-height:29px;font-size:11px}
+  .hand-dock .hand-dock-status-bar .btn {min-height:29px;min-width:44px;font-size:12px}
   .hand-dock .coach-bar-text,.hand-dock .turn-pill {font-size:11px}
   .hand-dock .hand-scroll {padding-top:12px}
   .table-shell .oval-center {padding:44px 155px 1px}
@@ -214,6 +214,9 @@ html.is-table #root {
 }
 @container appview (orientation:landscape) and (max-height:365px) {
   .hand-dock .hand-cards-strip>.playing-card {height:60px;width:44px}
+  .hand-dock {--group-overlap:-19px}
+  /* Keep the rank and suit exposed even on 320px-high phones. */
+  .hand-dock .hand-cards-strip>.playing-card+.playing-card {margin-left:clamp(-19px,calc(6cqw - 64px),-9px)}
   .hand-dock .hand-scroll {min-height:72px}
   .oval-center .action-feed-pill,.oval-center .melds-empty-sub {display:none}
   .table-shell .oval-center {padding-top:35px}
@@ -361,7 +364,7 @@ html.is-table #root {
   width:28px;height:28px;display:grid;place-items:center;font-size:15px;font-weight:800;
 }
 @container appview (orientation:landscape) and (max-height:500px) {
-  .hand-dock .hand-cards-strip:has([data-group])>.playing-card+.playing-card:not([data-gap]) {margin-left:-24px}
+  .hand-dock .hand-cards-strip:has([data-group])>.playing-card+.playing-card:not([data-gap]) {margin-left:var(--group-overlap,-24px)}
   .hand-dock .hand-dock-status-bar>.badge:first-child {display:none}
   .hand-dock .hand-dock-status-bar .group-action:not(:disabled) {background:#f4d18a;color:#153329}
   .hand-dock .hand-dock-status-bar {justify-content:safe center}

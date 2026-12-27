@@ -26,6 +26,19 @@ typealias PlatformGame = UIViewRepresentable
 #endif
 
 #if os(iOS)
+extension GameDialogs: WKScriptMessageHandler {
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame,
+              message.frameInfo.request.url?.isFileURL == true,
+              let event = message.body as? String else { return }
+        switch event {
+        case "open": UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        case "notify": UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        default: break
+        }
+    }
+}
+
 final class LandscapeWebView: WKWebView {
     private var didRequestLandscape = false
     override func didMoveToWindow() {
@@ -44,6 +57,7 @@ struct FullGame: PlatformGame {
     private func game(_ context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         #if os(iOS)
+        config.userContentController.add(context.coordinator, name: "raminoHaptic")
         let view = LandscapeWebView(frame: .zero, configuration: config)
         view.scrollView.bounces = false
         view.scrollView.isDirectionalLockEnabled = true
