@@ -237,7 +237,7 @@ export function OnlineView() {
   const [chatText, setChatText] = useState('');
 
   const shareUrl = st.online.roomCode
-    ? `${location.protocol === 'ramino:' || location.protocol === 'file:' ? 'https://ramino-pokerato.netlify.app' : location.origin}/?room=${st.online.roomCode}`
+    ? `${location.protocol === 'ramino:' || location.protocol === 'file:' ? 'https://ramino-pokerato.onrender.com' : location.origin}/?room=${st.online.roomCode}`
     : '';
   const whatsappUrl = shareUrl
     ? `https://wa.me/?text=${encodeURIComponent(`Vieni a giocare a Ramino Pokerato! Codice stanza: ${st.online.roomCode} — ${shareUrl}`)}`

@@ -1379,7 +1379,7 @@ export const useGameStore = create<AppState>()(
 
       // Online WebSocket Client with local->prod fallback & auto-reconnect on 1012
       connectOnlineAndSend: (msg) => {
-        const PRODUCTION_WS_URL = 'wss://ramino-pokerato.netlify.app/ws';
+        const PRODUCTION_WS_URL = 'wss://ramino-pokerato.onrender.com/ws';
         const resolveCandidates = (): string[] => {
           const customUrl = import.meta.env.VITE_WS_URL as string | undefined;
           const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
