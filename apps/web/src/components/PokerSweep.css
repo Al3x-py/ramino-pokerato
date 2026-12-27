@@ -2,7 +2,7 @@
 .poker-stacks-cluster {
   position: absolute;
   top: 4px;
-  left: 6px;
+  right: 6px;
   z-index: 8;
   display: inline-flex;
   align-items: center;
@@ -158,4 +158,12 @@
     opacity: 1;
     transform: scale(1);
   }
+}
+
+/* ResizeObserver measures the remaining content box for the meld grid. */
+.melds-showcase:has(> .poker-stacks-cluster) {
+  padding-top: 54px !important;
+}
+@container appview (orientation: landscape) and (max-height: 500px) {
+  .melds-showcase:has(> .poker-stacks-cluster) { padding-top: 48px !important; }
 }

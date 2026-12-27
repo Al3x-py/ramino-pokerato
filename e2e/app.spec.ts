@@ -959,3 +959,39 @@ test('discarded Joker is visibly locked',async ({page},info)=>{
   await expect(page.locator('.discard-target')).toBeDisabled();
   await expect(page.locator('.discard-target')).toContainText('⊘ Jolly');
 });
+
+test('Poker stacks leave melds and controls clear on landscape iPhones', async ({page},info)=>{
+  test.skip(info.project.name !== 'iphone-16-landscape');
+  const game=createGame({seed:'corner',players:['opp1','human','opp2','opp3'].map(id=>({id,name:id,isBot:id!=='human'}))});
+  game.phase='PLAY';
+  game.currentTurnIndex=1;
+  game.players[1]!.hasOpened=true;
+  game.tableMelds=buildTestMelds(9);
+  game.clearedMelds=([12,13] as Rank[]).map(rank=>({
+    id:'pk'+rank,ownerId:'opp1',kind:'SET',handNumber:1,
+    cards:(['S','H','D','C'] as Suit[]).map(s=>({card:{id:'pk'+rank+s,deck:0,suit:s,rank,isJoker:false},asRank:rank,asSuit:s}))
+  }));
+  await page.addInitScript(saved=>localStorage.setItem('ramino-pokerato-store-v1',JSON.stringify({
+    version:2,state:{consent:{privacyPolicyVersion:'1.0',termsAcceptedAt:Date.now()},localGame:saved,soundOn:false}
+  })),game);
+  await page.goto('/');
+  await page.getByRole('button',{name:/Riprendi Mano/}).click();
+  await expect(page.getByTestId('poker-stack')).toHaveCount(2);
+  for(const [width,height] of [[667,375],[852,393],[932,430]] as const){
+    await page.setViewportSize({width,height});
+    await page.waitForTimeout(500);
+    await page.screenshot({path:join(SHOTS_DIR,'corner-'+width+'.png')});
+    expect(await page.locator('.poker-stacks-cluster').evaluate(el=>{
+      const r=el.getBoundingClientRect(), box=el.parentElement!.getBoundingClientRect();
+      const errors:string[]=[];
+      if(Math.abs(box.right-r.right-6)>2 || Math.abs(r.top-box.top-4)>2) errors.push('corner');
+      for(const node of document.querySelectorAll('.meld-group,.oval-seat,button,.hand-cards-strip')){
+        if(el.contains(node)) continue;
+        const b=node.getBoundingClientRect();
+        if(b.left<r.right && b.right>r.left && b.top<r.bottom && b.bottom>r.top) errors.push(node.className);
+        if(node.matches('.meld-group') && (b.bottom>box.bottom+1 || b.top<box.top-1)) errors.push('clip');
+      }
+      return errors;
+    })).toEqual([]);
+  }
+});
