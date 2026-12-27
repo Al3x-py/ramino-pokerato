@@ -893,8 +893,11 @@ export function GameTable() {
               {view.tableMelds.length === 0 ? !view.viewerHasOpened && (
                 <div className="melds-empty-hint">
                   <div className="contract-hint-pill">
-                    {t.openingRequired} {isSingleMatch ? (t.singlePrefix ?? 'Singola') : `${t.hand} ${view.handNumber}`}:{' '}
+                    <span>{st.locale === 'it' ? 'Per aprire' : 'To open'} · {st.locale === 'it' ? contractMeta.it : contractMeta.en}</span>
                     <strong>{st.locale === 'it' ? contractMeta.descIt : contractMeta.descEn}</strong>
+                    {inPlayStep && possibleOpenings.length > 0 && !st.selectedIds.length && (
+                      <small>{st.locale === 'it' ? 'Tocca “Apri il gioco” o trascina le carte qui' : 'Tap “Open” or drag cards here'}</small>
+                    )}
                   </div>
                 </div>
               ) : (
@@ -1161,7 +1164,7 @@ export function GameTable() {
 
         {/* Compact Footer: Sort (Seme / Valore) + 2 Main Action Buttons */}
         <div className="hand-dock-footer">
-          <div className="hand-sort-cluster">
+          <div className="hand-sort-cluster" role="group" aria-label={st.locale === 'it' ? 'Organizza la mano' : 'Organize hand'}>
             <button type="button" className="btn btn-ghost sort-pill" onClick={() => st.sortHand('suit')}>
               <ArrowUpDown size={12} /> Seme
             </button>
@@ -1189,7 +1192,7 @@ export function GameTable() {
             )}
           </div>
 
-          <div className="action-bar hand-dock-play-bar">
+          <div className="action-bar hand-dock-play-bar" role="group" aria-label={st.locale === 'it' ? 'Azioni di gioco' : 'Game actions'}>
             {(isMyTurn || canBuyNow) && !st.botActivity && (
               <TurnClock
                 key={`${view.handNumber}:${view.phase}`}
@@ -1211,7 +1214,7 @@ export function GameTable() {
                   className="btn btn-gold"
                   onClick={() => st.dispatchGameAction({ type: 'DRAW_STOCK', playerId: view.viewerId })}
                 >
-                  Pesca {t.drawStock}
+                  {st.locale === 'it' ? 'Pesca dal mazzo' : 'Draw from deck'}
                 </button>
                 <button
                   type="button"

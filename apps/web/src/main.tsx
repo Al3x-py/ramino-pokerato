@@ -4,6 +4,10 @@ import * as Sentry from '@sentry/react';
 import './styles.css';
 import './ios-native.css';
 import './casino-economy.css';
+import './club.css';
+import './lobby-polish.css';
+import './table-polish.css';
+import './hand-polish.css';
 import { App } from './App';
 
 const dsn = import.meta.env.VITE_SENTRY_DSN;

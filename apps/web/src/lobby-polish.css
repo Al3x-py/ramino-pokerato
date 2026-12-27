@@ -1,0 +1,91 @@
+/* Club lobby. Keep the existing safe-area layout and native scrolling. */
+.lobby-grid .club-emblem {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: #efca82;
+  font: 32px/1 Georgia, serif;
+}
+.club-emblem::before, .club-emblem::after {
+  content: "";
+  width: 21%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, currentColor);
+}
+.club-emblem::after { transform: rotate(180deg); }
+html:not([data-theme='light']) .lobby-grid .hero-card {
+  background: radial-gradient(ellipse at 50% 0%, #165449, transparent 70%), #062925;
+  border-color: #efca8266;
+  box-shadow: inset 0 0 0 4px #062925, inset 0 0 0 5px #efca821f;
+}
+html:not([data-theme='light']) .lobby-grid .hero-title { color: #fff9ea; letter-spacing: -.025em; }
+html[data-theme='light'] .lobby-grid .club-emblem { color: #80581b; }
+.hero-card .game-modes .btn {
+  gap: 9px;
+  border-radius: 12px;
+  background: #10433c;
+  border: 1px solid #87c9b454;
+  color: #fff9ea;
+  box-shadow: inset 0 1px #ffffff0f;
+  white-space: normal;
+  touch-action: manipulation;
+}
+.hero-card .game-modes .btn-gold {
+  background: linear-gradient(#ffe3a7, #efca82);
+  border-color: #ffe4ab;
+  color: #192b25;
+}
+.hero-card .game-modes .single-match-cta {
+  color: #fff9ea !important;
+  border-color: #87c9b454 !important;
+}
+.game-modes .mode-length { font-size: .86em; font-weight: 600; opacity: .88; white-space: nowrap; }
+.hero-card .game-modes .btn:active { filter: brightness(.9); }
+.lobby-grid .saloon-stat-row:has(.saloon-stat-value) .saloon-stat-label { display:none; }
+.lobby-grid .saloon-prize-wrap { align-items: flex-start; }
+@container appview (orientation:landscape) and (max-height:500px) {
+  .lobby-grid .hero-card {
+    padding: clamp(12px, 2cqw, 22px);
+    gap: clamp(6px, 2.3cqh, 12px);
+    min-height: calc(100cqh - 24px - var(--sa-bottom));
+  }
+  .lobby-grid .hero-title { font-size: clamp(19px, 3.45cqw, 33px); }
+  .lobby-grid .club-emblem { font-size: clamp(22px, 8cqh, 36px); }
+  .hero-card .active-saloon-chip {
+    background: transparent;
+    border: 0;
+    padding: 0;
+    font-size: 11px;
+    color: #efca82;
+    line-height: 1.25;
+  }
+  html[data-theme='light'] .hero-card .active-saloon-chip { color: #60400d; }
+  .hero-card .game-modes { gap: clamp(6px, 2cqh, 10px); }
+  .hero-card .game-modes .btn {
+    justify-content: flex-start;
+    padding-inline: clamp(10px, 2cqw, 20px) !important;
+    min-height: clamp(44px, 12cqh, 54px);
+  }
+  .game-modes .mode-length { margin-inline-start: auto; }
+  .lobby-grid .saloon-wrapper-panel { padding: clamp(8px, 1.4cqw, 14px) !important; }
+  .lobby-grid .saloon-card { flex-basis: min(192px, 97%); min-width: 0; }
+  .lobby-grid .saloon-nav-btn { min-width: 34px; min-height: 34px; }
+  .lobby-grid .saloon-action-btn { min-block-size: 34px; }
+  .lobby-grid .saloon-card-name { overflow-wrap: anywhere; }
+  .lobby-grid .saloon-stats { font-size: 12px; }
+  html:not([data-theme='light']) .app-shell .nav-tabs .nav-tab[aria-current='page'] {
+    background: #efca821c;
+    color: #efca82;
+    border-color: #efca8266;
+  }
+}
+@container appview (orientation:landscape) and (max-height:365px) {
+  .lobby-grid .club-emblem { display: none; }
+  .lobby-grid .hero-card { gap: 6px; padding-block: 10px; }
+  .hero-card .game-modes .btn { min-height: 40px; }
+}
+@container appview (orientation:landscape) and (max-height:500px) and (max-width:740px) {
+  .hero-card .game-modes .btn { padding-inline: 8px !important; font-size: 13px !important; gap: 5px; }
+  .hero-card .active-saloon-chip > span:first-child { flex-basis: 100%; text-align: center; }
+}

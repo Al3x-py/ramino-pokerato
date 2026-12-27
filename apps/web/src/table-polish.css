@@ -1,0 +1,124 @@
+/* Club table. The layout and all game controls retain their original anchors. */
+.table-shell.felt-surface {
+  --club-ink: #062925;
+  --club-ivory: #fff9eb;
+  --club-brass: #efca82;
+  --club-field: #16644d;
+  --club-edge: #05332e;
+  --club-panel: linear-gradient(160deg, #103d35, #052622 68%);
+  --club-rim: #efca8261;
+  background: radial-gradient(ellipse at 50% 32%, #115442, var(--club-ink) 70%, #031815);
+}
+html[data-theme='light'] .table-shell.felt-surface {
+  --club-field: #218565;
+  --club-edge: #075140;
+  --club-ink: #0a3933;
+  --club-panel: linear-gradient(160deg, #145d4e, #07332d);
+}
+.table-shell.felt-surface::before { opacity: .035; }
+.table-shell .casino-oval-felt {
+  border: 1px solid #e8c175ac;
+  background:
+    repeating-linear-gradient(45deg, #ffffff04 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(-45deg, #00000005 0 1px, transparent 1px 4px),
+    radial-gradient(ellipse at 50% 42%, var(--club-field), var(--club-edge) 78%);
+  box-shadow: inset 0 0 0 4px #062925, inset 0 0 0 5px #efca826b,
+              inset 0 0 32px #001c16ab, 0 5px 15px #0005;
+}
+.table-shell .oval-seat .seat-card,
+.table-shell .side-piles-dock,
+.table-shell .contract-hint-pill,
+.table-hud :is(.hud-back-btn, .hud-hand-label, .hud-stemma[aria-pressed='false']) {
+  background: var(--club-panel);
+  border-color: var(--club-rim);
+  color: var(--club-ivory);
+  box-shadow: inset 0 1px 0 #ffffff0f, 0 3px 8px #00191566;
+}
+.table-hud button {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  touch-action: manipulation;
+}
+.table-hud .hud-hand-label {
+  color: var(--club-brass);
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: min(34cqw, 360px);
+}
+.table-hud .hud-stemma[aria-pressed='true'] {
+  background: #135c4c;
+  color: var(--club-ivory);
+  border-color: var(--club-brass);
+  box-shadow: inset 0 1px #ffffff18;
+}
+.table-shell .oval-seat.active-turn .seat-card {
+  background: linear-gradient(155deg, #226652, #06332d 80%);
+  border-color: var(--club-brass);
+  box-shadow: 0 0 0 1px #efca8270, 0 3px 10px #00151273;
+  transform: none;
+}
+.oval-seat .seat-name { color: var(--club-ivory); }
+.oval-seat .seat-stats { font-variant-numeric: tabular-nums; }
+.oval-seat .seat-stats strong { color: var(--club-brass) !important; }
+.oval-seat .badge-muted { color: #d3e6e1; background: #052922; }
+.oval-seat .badge-emerald { color: #a4ffdc; background: #074134; }
+.oval-seat .opp-mini-count { border-color: var(--club-rim); color: var(--club-ivory); }
+.active-turn .clock-avatar {
+  border-radius: 50%;
+  background: #072a24;
+  box-shadow: 0 0 0 1px #efca82a8;
+}
+.oval-seat .turn-clock text { fill: var(--club-ivory); }
+.side-piles-dock .pile-label {
+  color: var(--club-ivory);
+  font-variant-numeric: tabular-nums;
+}
+.side-piles-dock .pile-btn.pulse-gold {
+  box-shadow: 0 0 0 2px var(--club-brass), 0 0 12px #efca8259;
+}
+.side-piles-dock .pile-draw-tag { color: #062925; background: #ffe3a7; }
+.side-piles-dock .discard-target.drop-ready .pile-draw-tag {
+  background: #95ffd7;
+}
+@container appview (orientation: landscape) and (max-height: 500px) {
+  .table-hud :is(.hud-back-btn, .hud-stemma) {
+    width: 36px;
+    height: 36px;
+  }
+  .table-hud .hud-hand-label {
+    min-height: 36px;
+    max-width: min(30cqw, calc(50cqw - max(10px, var(--sa-left)) - 145px));
+    padding-inline: 8px;
+  }
+  .table-hud svg { width: 17px; height: 17px; }
+  .side-piles-dock .pile-draw-tag { font-size: 8px; line-height: 1.15; }
+  .side-piles-dock .pile-label { letter-spacing: 0; }
+  .table-shell .oval-seat .seat-card { transition: border-color .14s ease; }
+  .table-shell .side-piles-dock .pile-btn:hover { transform: none; }
+}
+
+.table-shell .melds-empty-hint .contract-hint-pill {
+  display:grid;
+  gap:5px;
+  max-width:100%;
+  border:none;
+  background:none;
+  box-shadow:none;
+  color:#fff9eb;
+  text-shadow:0 1px 3px #001c16;
+  font-size:clamp(12px,1.65cqw,16px);
+  line-height:1.24;
+  text-wrap:balance;
+}
+.contract-hint-pill > span {
+  font-size:.8em;
+  color:#ffdf9c;
+  text-transform:uppercase;
+  font-weight:750;
+  letter-spacing:.12em;
+}
+.contract-hint-pill > small {font-size:.88em;color:#cef6e7}
+@container appview (max-height:365px) {
+  .contract-hint-pill > small {display:none}
+}

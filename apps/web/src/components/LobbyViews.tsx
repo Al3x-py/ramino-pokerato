@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import {
   BookOpen,
+  Dices,
+  RotateCcw,
   Play,
   RefreshCw,
   Share2,
@@ -48,7 +50,7 @@ export function HomeLobbyView() {
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
         {/* Hero */}
         <section className="glass-panel hero-card">
-          <img className="club-logo" width="65" height="65" alt="" src="/assets/pwa-192x192.png" />
+          <div className="club-emblem" aria-hidden="true">♠</div>
           <div className="hero-badges" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
             <span className="badge badge-gold">8 Aperture di Poker</span>
             <span className="badge badge-emerald">Regola COMPRO! 7,5s</span>
@@ -63,31 +65,32 @@ export function HomeLobbyView() {
           <p className="hero-subtitle">
             Scegli la durata della partita e siediti al tavolo.
           </p>
-          <div className="cta-row">
+          <div className="cta-row game-modes">
             <button
               type="button"
               className="btn btn-gold"
               style={{ fontSize: '1rem', padding: '0.72rem 1.25rem' }}
               onClick={() => st.startOfflineMatch({ quick: false })}
             >
-              <Play size={18} /> Partita Completa (8 Mani)
+              <Play size={18} aria-hidden="true" /> Partita Completa <span className="mode-length">(8 Mani)</span>
             </button>
             <button
               type="button"
               className="btn btn-primary"
               onClick={() => st.startOfflineMatch({ quick: true })}
             >
-              <Sparkles size={17} /> Partita Veloce (4 Mani)
+              <Sparkles size={18} aria-hidden="true" /> Partita Veloce <span className="mode-length">(4 Mani)</span>
             </button>
             <button
               type="button"
               className="btn btn-ghost single-match-cta"
               onClick={() => st.startSingleMatchExtraction()}
             >
-              🎲 Partita Singola (1 Mano)
+              <Dices size={18} aria-hidden="true" /> Partita Singola <span className="mode-length">(1 Mano)</span>
             </button>
             {st.localGame && st.localGame.phase !== 'MATCH_END' && (
               <button type="button" className="btn btn-ghost" onClick={() => st.resumeSavedMatch()}>
+                <RotateCcw size={17} aria-hidden="true" />
                 {st.localGame.rules.isSingleMatch || st.localGame.rules.totalHands === 1
                   ? `Riprendi Singola · ${CONTRACT_LABELS[st.localGame.rules.handContracts[0] ?? 'PAIR'].it}`
                   : `Riprendi Mano ${st.localGame.handNumber}/${st.localGame.rules.totalHands}`}

@@ -1,0 +1,102 @@
+/* Player rail. Keep the existing widths and group offsets for long hands. */
+.hand-dock {
+  background: linear-gradient(180deg,#0d3933,#062925 74%);
+  border-color: #efca8266;
+  box-shadow: inset 0 1px #ffffff12, 0 5px 16px #00151070;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.hand-dock.my-turn-active {
+  background: linear-gradient(180deg,#10453b,#062925 78%);
+  border-color: #efca82;
+  box-shadow: inset 0 1px #fff5d92b, 0 -3px 14px #efca821f;
+}
+.hand-dock .hand-cards-strip > .playing-card {
+  border-radius: 7px;
+  transition: transform 140ms ease-out;
+}
+.hand-dock .playing-card:not(.joker) {
+  background: linear-gradient(160deg,#fffefb,#fff9ec);
+}
+.hand-dock .playing-card:not(.selected,.tutor-highlight,[data-group],.joker) {
+  border-color: #dbd3bd;
+  box-shadow: -2px 1px 5px #03181544, 0 2px 2px #0318154d;
+}
+.hand-dock .hand-cards-strip > .playing-card.selected {
+  outline: 2px solid #53edbd;
+  outline-offset: -2px;
+  background-image: linear-gradient(#ebfff6,#c9faea);
+}
+.hand-dock .hand-cards-strip > .playing-card[data-group].selected {
+  border-bottom-color: var(--band);
+}
+.hand-dock-footer .btn {
+  border-radius: 9px;
+  font-weight: 650;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.hand-dock-footer .btn-ghost {
+  background: #ffffff0c;
+  border-color: #c9ede338;
+  color: #e6f4ec;
+}
+.hand-sort-cluster .sort-pill:first-child {
+  border-radius: 9px 0 0 9px;
+}
+.hand-sort-cluster .sort-pill:nth-child(2) {
+  border-radius: 0 9px 9px 0;
+  margin-left: -.24rem;
+  border-left: none;
+}
+.hand-dock-footer .btn-primary {
+  background: #115446;
+  border-color: #6abba3;
+  color: #f3fff9;
+}
+.hand-dock-footer .btn-gold,
+.hand-dock-footer .group-action {
+  color: #182b21;
+  background: linear-gradient(#ffe3a7,#efca82);
+  border: 1px solid #ffdf9a;
+  box-shadow: inset 0 1px #fff7db80, 0 2px 5px #02191054;
+}
+.hand-dock-footer .btn-danger:not(:disabled) {
+  background: #963b31;
+  color: #fff9ec;
+  border-color: #f29d82;
+}
+.hand-dock-footer .btn:disabled {
+  color: #a4bdb4;
+  border-color: #aac9bf38;
+  background: #06241f;
+  box-shadow: none;
+  opacity: 1;
+}
+@container appview (orientation:landscape) and (max-height:500px) {
+  .hand-dock .hand-cards-strip > .playing-card {
+    padding: 3px 2px;
+  }
+  /* Stay inside the scroll viewport's 12px top inset when selected. */
+  .hand-dock .hand-cards-strip > .playing-card.selected {
+    transform: translateY(-10px) !important;
+  }
+  .hand-dock .hand-cards-strip > .playing-card .card-corner {
+    line-height: 1;
+    font-weight: 800;
+  }
+  .hand-dock .hand-cards-strip > .playing-card .card-center-suit {
+    font-size: 1.15rem;
+    opacity: .8;
+  }
+  .hand-dock .sort-pill {
+    min-block-size: 32px;
+    font-size: 11px;
+  }
+  .hand-dock-footer { gap: 4px; }
+  .hand-dock .hand-dock-play-bar { flex-wrap: nowrap; }
+}
+@container appview (orientation:landscape) and (max-height:500px) and (max-width:740px) {
+  .hand-dock .sort-pill, .hand-dock .hand-dock-play-bar .btn { padding-inline: 5px; }
+  .hand-dock .sort-pill svg { display: none; }
+}

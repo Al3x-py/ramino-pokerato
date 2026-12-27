@@ -1,5 +1,5 @@
-import { useEffect } from 'react';
-import { BarChart3, Gamepad2, Sliders, Trophy, Users } from 'lucide-react';
+import { useEffect, type CSSProperties } from 'react';
+import { BarChart3, Gamepad2, Sliders, Bot, Trophy, Users } from 'lucide-react';
 import { getLeagueForElo, getLevelFromTrophies, getLevelWinBonus, UI_STRINGS } from '@ramino/shared';
 import { useGameStore, type ScreenMode } from './store';
 import { CasinoBankrollBar } from './components/CasinoBankrollBar';
@@ -20,7 +20,7 @@ const NAV_ITEMS: Array<{ id: ScreenMode; key: string; fallback: string; icon: Re
   { id: 'LOBBY', key: 'play', fallback: 'Gioca', icon: <Gamepad2 size={15} /> },
   { id: 'ONLINE', key: 'online', fallback: 'Online', icon: <Users size={15} /> },
   { id: 'TOURNAMENT', key: 'tournament', fallback: 'Torneo', icon: <Trophy size={15} /> },
-  { id: 'BOTS', key: 'botsShort', fallback: '300 Bot', icon: <Users size={15} /> },
+  { id: 'BOTS', key: 'botsShort', fallback: '300 Bot', icon: <Bot size={15} /> },
   { id: 'RULES', key: 'rulesShort', fallback: 'Regole', icon: <Sliders size={15} /> },
   { id: 'STATS', key: 'statsShort', fallback: 'Stats', icon: <BarChart3 size={15} /> }
 ];
@@ -36,11 +36,11 @@ function Distribution({ players, size }: { players: number; size: number }) {
         const [x, y] = seats[i % players]!;
         const n = Math.floor(i / players) - (size - 1) / 2;
         return <i key={i} className="flying-card" aria-hidden="true" style={{
-          left: `${50 + x! * 35 + (x ? 0 : n * 1.65)}%`,
-          top: `${50 + y! * 34 + (x ? n * 2.4 : 0)}%`,
-          rotate: `${x! * 90 + n * 2}deg`,
+          '--deal-x': `${x! * 35 + (x ? 0 : n * 1.65)}cqw`,
+          '--deal-y': `${y! * 34 + (x ? n * 2.4 : 0)}cqh`,
+          '--deal-angle': `${x! * 90 + n * 2}deg`,
           animationDelay: `${120 + i * 2650 / (players * size)}ms`
-        }} />;
+        } as CSSProperties} />;
       })}
     </div>
   );
@@ -107,12 +107,13 @@ export function App() {
   }
 
   const playerCount = Math.min(st.selectedBotIds.length + 1, Math.max(2, st.pendingMatch?.playerCount ?? 4));
+  const handCount = st.pendingMatch?.quick ? 4 : (st.pendingMatch?.customRules ?? st.customRules).totalHands;
   if (st.pendingMatch) return (
     <main className="deal felt-surface" role="status">
-      <small>ROYAL MONTE CARLO</small>
+      <small>RAMINO POKERATO</small>
       <Distribution players={playerCount} size={(st.pendingMatch.customRules ?? st.customRules).handSize} />
       <h1>Prepariamo il tavolo</h1>
-      <span>{st.pendingMatch.quick ? 4 : (st.pendingMatch.customRules ?? st.customRules).totalHands} mani · {playerCount} giocatori</span>
+      <span>{handCount === 1 ? '1 mano' : `${handCount} mani`} · {playerCount} giocatori</span>
       <div className="deal-progress" aria-hidden="true" />
       <button className="btn btn-ghost" onClick={() => st.cancelPendingMatch()}>Annulla</button>
     </main>
