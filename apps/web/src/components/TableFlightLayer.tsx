@@ -31,6 +31,8 @@ type FlightEvent = GameEventLog & {
   meldId?: string;
 };
 
+const MAX_CONCURRENT_FLIGHTS = 20;
+
 function escapeSelectorAttr(value: string): string {
   if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
     return CSS.escape(value);
@@ -151,7 +153,7 @@ export function TableFlightLayer({
               fromRot: -6,
               toRot: 0,
               delayMs: 0,
-              durationMs: 420,
+              durationMs: 680,
             });
             break;
           }
@@ -170,7 +172,7 @@ export function TableFlightLayer({
               fromRot: -5,
               toRot: 0,
               delayMs: 0,
-              durationMs: 420,
+              durationMs: 680,
             });
             break;
           }
@@ -190,7 +192,7 @@ export function TableFlightLayer({
               fromRot: -5,
               toRot: 0,
               delayMs: 0,
-              durationMs: 440,
+              durationMs: 700,
             });
             const parsed = parseInt((ev.detail ?? '').replace(/\D/g, ''), 10);
             const penaltyCount = Math.min(3, Math.max(1, Number.isFinite(parsed) && parsed > 0 ? parsed : 1));
@@ -205,8 +207,8 @@ export function TableFlightLayer({
                 toY: to.y,
                 fromRot: -8,
                 toRot: (i - (penaltyCount - 1) / 2) * 3,
-                delayMs: 75 * (i + 1),
-                durationMs: 400,
+                delayMs: 160 * (i + 1),
+                durationMs: 640,
               });
             }
             break;
@@ -226,7 +228,7 @@ export function TableFlightLayer({
               fromRot: -4,
               toRot: 5,
               delayMs: 0,
-              durationMs: 400,
+              durationMs: 660,
             });
             break;
           }
@@ -234,7 +236,7 @@ export function TableFlightLayer({
           case 'MELD': {
             const cards = (
               ev.cards && ev.cards.length > 0 ? ev.cards : ev.card ? [ev.card] : []
-            ).slice(0, 5);
+            ).slice(0, 13);
             const from = playerAnchor(ev.playerId);
             const to = meldAnchor(ev.meldId);
             cards.forEach((card, i) => {
@@ -249,8 +251,8 @@ export function TableFlightLayer({
                 toY: to.y,
                 fromRot: -4,
                 toRot: (i - (cards.length - 1) / 2) * 3.5,
-                delayMs: i * 48,
-                durationMs: 460,
+                delayMs: i * (cards.length > 6 ? 105 : 145),
+                durationMs: 740,
               });
             });
             break;
@@ -273,8 +275,8 @@ export function TableFlightLayer({
                 toY: to.y,
                 fromRot: -4,
                 toRot: 0,
-                delayMs: i * 45,
-                durationMs: 430,
+                delayMs: i * 145,
+                durationMs: 720,
               });
             });
             break;
@@ -295,7 +297,7 @@ export function TableFlightLayer({
                 fromRot: -5,
                 toRot: 0,
                 delayMs: 0,
-                durationMs: 410,
+                durationMs: 720,
               });
             }
             if (ev.cards?.[1]) {
@@ -310,8 +312,8 @@ export function TableFlightLayer({
                 toY: player.y,
                 fromRot: 5,
                 toRot: 0,
-                delayMs: 110,
-                durationMs: 430,
+                delayMs: 180,
+                durationMs: 720,
               });
             }
             break;
@@ -323,7 +325,7 @@ export function TableFlightLayer({
 
       if (created.length === 0) return;
 
-      setFlights((prev) => [...prev, ...created].slice(-14));
+      setFlights((prev) => [...prev, ...created].slice(-MAX_CONCURRENT_FLIGHTS));
 
       for (const item of created) {
         const timer = window.setTimeout(() => {

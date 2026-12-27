@@ -15,7 +15,7 @@
   width: var(--smart-card-w, 64px);
   height: var(--smart-card-h, 88px);
   border-radius: 7px;
-  transition: transform 140ms ease-out;
+  transition: transform 140ms ease-out, margin 120ms ease;
 }
 .hand-dock .hand-cards-strip > .playing-card + .playing-card {
   margin-left: var(--smart-card-overlap, -20px);
@@ -108,4 +108,42 @@
 @container appview (orientation:landscape) and (max-height:500px) and (max-width:740px) {
   .hand-dock .sort-pill, .hand-dock .hand-dock-play-bar .btn { padding-inline: 5px; }
   .hand-dock .sort-pill svg { display: none; }
+}
+
+.playing-card.drop-before,
+.playing-card.drop-after {
+  position: relative;
+  transition: transform 140ms ease-out, margin 120ms ease;
+}
+.hand-dock .hand-cards-strip > .playing-card.drop-before,
+.hand-cards-strip > .playing-card.drop-before {
+  margin-left: 16px !important;
+}
+.hand-dock .hand-cards-strip > .playing-card.drop-after,
+.hand-cards-strip > .playing-card.drop-after {
+  margin-right: 16px !important;
+  z-index: 2 !important;
+}
+.hand-dock .hand-cards-strip > .playing-card.drop-after + .playing-card,
+.hand-cards-strip > .playing-card.drop-after + .playing-card {
+  margin-left: 0 !important;
+}
+.playing-card.drop-before::before,
+.playing-card.drop-after::after {
+  content: '';
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 6px;
+  border-radius: 999px;
+  pointer-events: none;
+  z-index: 30;
+  background: linear-gradient(180deg, #6ee7b7 0%, #10b981 55%, #38bdf8 100%);
+  box-shadow: 0 0 12px 3px rgba(16, 185, 129, 0.85), 0 0 22px 5px rgba(56, 189, 248, 0.5);
+}
+.playing-card.drop-before::before {
+  left: -10px;
+}
+.playing-card.drop-after::after {
+  right: -10px;
 }

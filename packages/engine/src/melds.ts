@@ -230,7 +230,7 @@ export function validateOpeningGroups(
   const seenIds = new Set<string>();
   for (const g of groups) {
     for (const c of g) {
-      if (c.isJoker || seenIds.has(c.id)) return null;
+      if ((contract !== 'HAND_CLOSE' && !allowJ && c.isJoker) || seenIds.has(c.id)) return null;
       seenIds.add(c.id);
     }
   }
@@ -612,18 +612,216 @@ export function findPossibleOpenings(
       break;
     }
     case 'HAND_CLOSE': {
-      const jokerCount = hand.length - natural.length;
-      if (jokerCount > 1) break;
-      const partition = findBestHandPartition(natural, rules);
-      // Hand close requires all cards (or all except 1 discard) to be melded
-      if (partition.deadwood.length + jokerCount <= 1 && partition.melds.length > 0) {
-        pushUnique(partition.melds);
+      const part = findHandClosePartition(hand, rules);
+      if (part && validateOpeningGroups('HAND_CLOSE', part, rules)) {
+        pushUnique(part);
       }
       break;
     }
   }
 
   return results;
+}
+
+/**
+ * Exact-cover backtracking solver for Mano 8 (HAND_CLOSE).
+ * Finds a partition of `hand` into valid table melds leaving at most 1 discard card
+ * (or 0 discard cards when `rules.allowCloseWithoutDiscard` is enabled).
+ */
+export function findHandClosePartition(
+  hand: readonly PlayingCard[],
+  rules: RulesConfig
+): PlayingCard[][] | null {
+  if (hand.length < 3) return null;
+
+  const jokers = hand.filter((c) => c.isJoker);
+  const natural = hand.filter((c) => !c.isJoker);
+  const candidates: PlayingCard[][] = [];
+  const seenCand = new Set<string>();
+
+  const addCandidate = (cards: PlayingCard[]) => {
+    if (!validateTableMeld(cards, rules)) return;
+    const key = cards
+      .map((c) => c.id)
+      .sort()
+      .join(',');
+    if (seenCand.has(key)) return;
+    seenCand.add(key);
+    candidates.push(cards);
+  };
+
+  // 1. Sets of 3 and 4 cards (all valid combinations including 2 naturals + 1 Joker)
+  const byRank = new Map<number, PlayingCard[]>();
+  for (const c of natural) {
+    if (c.rank === null) continue;
+    const arr = byRank.get(c.rank) ?? [];
+    arr.push(c);
+    byRank.set(c.rank, arr);
+  }
+  for (const cards of byRank.values()) {
+    const n = cards.length;
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        if (rules.maxJokersPerMeld >= 1) {
+          for (const jk of jokers) {
+            addCandidate([cards[i]!, cards[j]!, jk]);
+          }
+        }
+        for (let k = j + 1; k < n; k++) {
+          addCandidate([cards[i]!, cards[j]!, cards[k]!]);
+          for (let l = k + 1; l < n; l++) {
+            addCandidate([cards[i]!, cards[j]!, cards[k]!, cards[l]!]);
+          }
+        }
+      }
+    }
+  }
+
+  // 2. Suited runs of length 3..13 (natural, and with 1 Joker in any gap or end)
+  for (const suit of SUITS) {
+    const suitCards = natural.filter((c) => c.suit === suit);
+    if (suitCards.length < 2) continue;
+
+    const rankMap = new Map<number, PlayingCard[]>();
+    for (const c of suitCards) {
+      if (c.rank === null) continue;
+      const hi = rankMap.get(c.rank) ?? [];
+      hi.push(c);
+      rankMap.set(c.rank, hi);
+      if (c.rank === 14) {
+        const lo = rankMap.get(1) ?? [];
+        lo.push(c);
+        rankMap.set(1, lo);
+      }
+    }
+
+    const emitRuns = (
+      start: number,
+      len: number,
+      gapPos: number,
+      joker: PlayingCard | null,
+      pos: number,
+      acc: PlayingCard[],
+      usedIds: Set<string>
+    ) => {
+      if (pos === len) {
+        addCandidate(acc.slice());
+        return;
+      }
+      if (pos === gapPos && joker) {
+        acc.push(joker);
+        emitRuns(start, len, gapPos, joker, pos + 1, acc, usedIds);
+        acc.pop();
+        return;
+      }
+      const list = rankMap.get(start + pos);
+      if (!list) return;
+      for (const c of list) {
+        if (usedIds.has(c.id)) continue;
+        usedIds.add(c.id);
+        acc.push(c);
+        emitRuns(start, len, gapPos, joker, pos + 1, acc, usedIds);
+        acc.pop();
+        usedIds.delete(c.id);
+      }
+    };
+
+    for (let len = 3; len <= 13; len++) {
+      for (let start = 1; start <= 15 - len; start++) {
+        // Natural run
+        emitRuns(start, len, -1, null, 0, [], new Set<string>());
+        // Run with 1 Joker in any gap or end
+        if (rules.maxJokersPerMeld >= 1 && jokers.length > 0) {
+          for (let gapPos = 0; gapPos < len; gapPos++) {
+            for (const jk of jokers) {
+              emitRuns(start, len, gapPos, jk, 0, [], new Set<string>());
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (candidates.length === 0) return null;
+
+  // Prefer natural melds first, then longer melds
+  candidates.sort((a, b) => {
+    const aj = a.some((c) => c.isJoker) ? 1 : 0;
+    const bj = b.some((c) => c.isJoker) ? 1 : 0;
+    if (aj !== bj) return aj - bj;
+    return b.length - a.length;
+  });
+
+  const byCardId = new Map<string, PlayingCard[][]>();
+  for (const c of hand) byCardId.set(c.id, []);
+  for (const cand of candidates) {
+    for (const c of cand) {
+      byCardId.get(c.id)?.push(cand);
+    }
+  }
+
+  const usedIds = new Set<string>();
+  const chosen: PlayingCard[][] = [];
+  let nodes = 0;
+  const maxNodes = 4000;
+
+  const dfs = (coveredCount: number, skipped: number): PlayingCard[][] | null => {
+    if (nodes >= maxNodes) return null;
+    nodes++;
+
+    if (coveredCount + skipped === hand.length) {
+      if (chosen.length === 0) return null;
+      if (skipped === 0 && !rules.allowCloseWithoutDiscard) return null;
+      return chosen.slice();
+    }
+
+    const rem = hand.length - coveredCount - skipped;
+    if (rem > 0 && rem < 3 && !(skipped === 0 && rem === 1)) {
+      return null;
+    }
+
+    // Anchor on the first uncovered card
+    let c0: PlayingCard | null = null;
+    for (const c of hand) {
+      if (!usedIds.has(c.id)) {
+        c0 = c;
+        break;
+      }
+    }
+    if (!c0) return null;
+
+    // Branch A: cover c0 with a candidate meld containing c0
+    const cands = byCardId.get(c0.id) ?? [];
+    for (const cand of cands) {
+      if (nodes >= maxNodes) return null;
+      let overlap = false;
+      for (const c of cand) {
+        if (usedIds.has(c.id)) {
+          overlap = true;
+          break;
+        }
+      }
+      if (overlap) continue;
+      for (const c of cand) usedIds.add(c.id);
+      chosen.push(cand);
+      const res = dfs(coveredCount + cand.length, skipped);
+      if (res) return res;
+      chosen.pop();
+      for (const c of cand) usedIds.delete(c.id);
+    }
+
+    // Branch B: skip c0 as the single discard card
+    if (skipped < 1) {
+      usedIds.add(c0.id);
+      const res = dfs(coveredCount, skipped + 1);
+      if (res) return res;
+      usedIds.delete(c0.id);
+    }
+
+    return null;
+  };
+
+  return dfs(0, 0);
 }
 
 /**

@@ -2,9 +2,11 @@ import { availableParallelism } from 'node:os';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import {
   applyAction,
+  checkDiscardAllowed,
   countTotalCards,
   createGame,
   createRngState,
+  getCurrentContract,
   getPlayerView,
   nextInt,
   QUICK_4_CONTRACTS
@@ -158,7 +160,14 @@ function runChunk(startIdx: number, endIdx: number): SimResult {
           if (state.pendingJokers.length > 0) {
             state = applyAction(state, { type: 'RESET_TURN', playerId: activePlayer.id }, SIM_OPTS).state;
           }
-          const card = activePlayer.hand.find((c) => !c.isJoker) ?? activePlayer.hand[0];
+          const ctxDiscard = {
+            contract: getCurrentContract(state),
+            tableMelds: state.tableMelds,
+            players: state.players,
+            rules: state.rules
+          };
+          const legalCards = activePlayer.hand.filter((c) => checkDiscardAllowed(ctxDiscard, activePlayer, c.id).allowed);
+          const card = legalCards.find((c) => !c.isJoker) ?? legalCards[0] ?? activePlayer.hand.find((c) => !c.isJoker) ?? activePlayer.hand[0];
           if (card) {
             state = applyAction(state, { type: 'DISCARD', playerId: activePlayer.id, cardId: card.id }, SIM_OPTS).state;
           }
@@ -178,10 +187,17 @@ function runChunk(startIdx: number, endIdx: number): SimResult {
             if (state.pendingJokers.length > 0) {
               state = applyAction(state, { type: 'RESET_TURN', playerId: activePlayer.id }, SIM_OPTS).state;
             }
+            const ctxDiscard = {
+              contract: getCurrentContract(state),
+              tableMelds: state.tableMelds,
+              players: state.players,
+              rules: state.rules
+            };
+            const legal = activePlayer.hand.find((c) => checkDiscardAllowed(ctxDiscard, activePlayer, c.id).allowed) ?? activePlayer.hand[0]!;
             state = applyAction(state, {
               type: 'DISCARD',
               playerId: activePlayer.id,
-              cardId: activePlayer.hand[0]!.id
+              cardId: legal.id
             }, SIM_OPTS).state;
           } else {
             break;

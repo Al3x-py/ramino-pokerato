@@ -10,8 +10,10 @@ import type {
   SerializedGameAction,
   ServerToClientMessage
 } from '@ramino/shared';
+import { isAdminAccount } from '@ramino/shared';
 import {
   applyAction,
+  fallbackDiscard,
   createGame,
   createRngState,
   DEFAULT_RULES,
@@ -358,13 +360,8 @@ export function createRaminoServer(serveWeb?: (req: IncomingMessage, res: Server
         } else if (room.game.phase === 'DRAW') {
           room.game = applyAction(room.game, { type: 'DRAW_STOCK', playerId: seat.id }).state;
         } else if (room.game.phase === 'PLAY') {
-          const p = room.game.players[room.game.currentTurnIndex]!;
-          if (room.game.pendingJokers.length > 0) {
-            room.game = applyAction(room.game, { type: 'RESET_TURN', playerId: seat.id }).state;
-          }
-          if (p.hand[0]) {
-            room.game = applyAction(room.game, { type: 'DISCARD', playerId: seat.id, cardId: p.hand[0].id }).state;
-          }
+          const fallback = fallbackDiscard(room.game);
+          if (fallback) room.game = applyAction(room.game, fallback).state;
         }
         scheduleNext(room);
         broadcastGameView(room);
@@ -377,15 +374,13 @@ export function createRaminoServer(serveWeb?: (req: IncomingMessage, res: Server
         if (!room.game) return;
         const active = room.game.players[room.game.currentTurnIndex]!;
         if (active.id !== seat.id) return;
-        // Timeout fallback: draw stock and discard lowest synergy
+        // Timeout fallback: draw stock and choose a legal discard
         if (room.game.phase === 'DRAW') {
           room.game = applyAction(room.game, { type: 'DRAW_STOCK', playerId: seat.id }).state;
         }
         if (room.game.phase === 'PLAY') {
-          const p = room.game.players[room.game.currentTurnIndex]!;
-          if (p.hand[0]) {
-            room.game = applyAction(room.game, { type: 'DISCARD', playerId: seat.id, cardId: p.hand[0].id }).state;
-          }
+          const fallback = fallbackDiscard(room.game);
+          if (fallback) room.game = applyAction(room.game, fallback).state;
         }
         scheduleNext(room);
         broadcastGameView(room);
@@ -491,6 +486,11 @@ export function createRaminoServer(serveWeb?: (req: IncomingMessage, res: Server
     if (url.pathname === '/api/account/check' && req.method === 'GET') {
       const normalized = normalizeUsername(url.searchParams.get('username'));
       const accountId = (url.searchParams.get('accountId') ?? '').trim();
+      if (isAdminAccount(normalized)) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, available: true, admin: true, normalized }));
+        return;
+      }
       if (normalized.length < 3) {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ available: false, normalized, reason: 'TOO_SHORT' }));
@@ -513,6 +513,28 @@ export function createRaminoServer(serveWeb?: (req: IncomingMessage, res: Server
     if (url.pathname === '/api/account/register' && req.method === 'POST') {
       const body = await safeJsonBody(req);
       const normalized = normalizeUsername(body.username);
+      if (isAdminAccount(normalized)) {
+        const accountId =
+          typeof body.accountId === 'string' && body.accountId.trim().length > 0
+            ? body.accountId.trim()
+            : randomUUID();
+        const provider =
+          typeof body.provider === 'string' && body.provider.trim().length > 0
+            ? body.provider.trim()
+            : 'guest';
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            available: true,
+            admin: true,
+            username: normalized,
+            provider,
+            accountId
+          })
+        );
+        return;
+      }
       if (normalized.length < 3 || normalized.length > 20) {
         res.writeHead(400, { 'Content-Type': 'application/json' });
         res.end(

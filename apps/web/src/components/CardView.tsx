@@ -32,6 +32,7 @@ export function CardView({
   onDrop,
   staticFace = false,
   cardId, group, gap,
+  dropIndicator,
   style
 }: {
   card: PlayingCard;
@@ -50,6 +51,7 @@ export function CardView({
   cardId?: string;
   group?: number;
   gap?: boolean;
+  dropIndicator?: 'before' | 'after';
   onDrop?: (e: React.DragEvent) => void;
   style?: React.CSSProperties;
 }) {
@@ -66,8 +68,9 @@ export function CardView({
       data-card-id={cardId}
       data-group={group}
       data-gap={gap || undefined}
+      data-drop-indicator={dropIndicator}
       type={staticFace ? undefined : 'button'}
-      className={`playing-card ${small ? 'small' : ''} ${meld ? 'meld-card' : ''} ${card.isJoker ? 'joker' : ''} ${selected ? 'selected' : ''} ${tutorHighlight ? 'tutor-highlight' : ''} ${playableMeld ? 'playable-meld' : ''}`}
+      className={`playing-card ${small ? 'small' : ''} ${meld ? 'meld-card' : ''} ${card.isJoker ? 'joker' : ''} ${selected ? 'selected' : ''} ${tutorHighlight ? 'tutor-highlight' : ''} ${playableMeld ? 'playable-meld' : ''} ${dropIndicator ? `drop-${dropIndicator}` : ''}`}
       style={{ color, ...style }}
       aria-label={label}
       aria-pressed={staticFace ? undefined : selected}

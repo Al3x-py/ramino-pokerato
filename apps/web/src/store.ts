@@ -24,10 +24,12 @@ import {
   getLevelFromTrophies,
   getLevelWinBonus,
   INITIAL_WALLET_STATE,
+  isAdminAccount,
   normalizeWallet
 } from '@ramino/shared';
 import {
   applyAction,
+  fallbackDiscard,
   createGame,
   createRngState,
   createSingleMatchRules,
@@ -422,6 +424,24 @@ export const useGameStore = create<AppState>()(
         }
         const st = get();
         const accountId = st.account?.id ?? `acc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+
+        if (isAdminAccount(clean)) {
+          const nextAccount: PlayerAccount = {
+            id: accountId,
+            username: clean,
+            provider,
+            createdAt: st.account?.createdAt ?? Date.now(),
+            onboarded: true
+          };
+          set({
+            account: nextAccount,
+            playerName: clean,
+            accountModalOpen: false
+          });
+          st.setToast('Modalità ADMIN attiva: crediti infiniti e tutti i tavoli sbloccati! 👑');
+          return { ok: true };
+        }
+
         const key = clean.toLowerCase();
 
         // Check local registry first (works offline)
@@ -533,8 +553,9 @@ export const useGameStore = create<AppState>()(
       selectCasinoTable: (tableId) => {
         const st = get();
         const table = getCasinoTableById(tableId);
+        const isAdmin = isAdminAccount(st.playerName);
         const level = getLevelFromTrophies(st.wallet.trophies).level;
-        if (level < table.minLevel) {
+        if (!isAdmin && level < table.minLevel) {
           playTone('error', st.soundOn);
           st.setToast(`🔒 ${table.nameIt} si sblocca al Livello ${table.minLevel}!`);
           return false;
@@ -549,7 +570,7 @@ export const useGameStore = create<AppState>()(
           wallet: { ...st.wallet, selectedTableId: table.id },
           selectedBotIds: picks.map((p) => p.bot.id)
         });
-        if (st.wallet.chips < table.entryFee) {
+        if (!isAdmin && st.wallet.chips < table.entryFee) {
           st.setToast(`${table.nameIt} selezionato — fiche basse (${st.wallet.chips}/${table.entryFee})`);
         } else {
           st.setToast(`Tavolo attivo: ${table.badge} ${table.nameIt} (${table.entryFee} fiche)`);
@@ -586,18 +607,21 @@ export const useGameStore = create<AppState>()(
         if (localGame && localGame.phase !== 'MATCH_END' &&
             !window.confirm('Hai una partita in corso. Sostituirla con una nuova?')) return;
         const table = getCasinoTableById(st.wallet.selectedTableId);
-        if (st.wallet.chips < table.entryFee) {
+        const isAdmin = isAdminAccount(st.playerName);
+        if (!isAdmin && st.wallet.chips < table.entryFee) {
           playTone('error', st.soundOn);
           st.setToast(`Fiche insufficienti per ${table.nameIt} (${table.entryFee} fiche). Riscuoti il bonus 4h o scegli un tavolo più basso!`);
           return;
         }
         set({
-          wallet: {
-            ...st.wallet,
-            chips: st.wallet.chips - table.entryFee,
-            totalChipsSpent: st.wallet.totalChipsSpent + table.entryFee
-          },
-          activeMatchStake: { tableId: table.id, entryFee: table.entryFee, matchId: null },
+          wallet: isAdmin
+            ? st.wallet
+            : {
+                ...st.wallet,
+                chips: st.wallet.chips - table.entryFee,
+                totalChipsSpent: st.wallet.totalChipsSpent + table.entryFee
+              },
+          activeMatchStake: { tableId: table.id, entryFee: isAdmin ? 0 : table.entryFee, matchId: null },
           lastMatchReward: null,
           pendingMatch: opts,
           singleExtraction: null
@@ -609,7 +633,8 @@ export const useGameStore = create<AppState>()(
         if (!opts?.skipConfirm && localGame && localGame.phase !== 'MATCH_END' &&
             !window.confirm('Hai una partita in corso. Sostituirla con una nuova?')) return;
         const table = getCasinoTableById(st.wallet.selectedTableId);
-        if (st.wallet.chips < table.entryFee) {
+        const isAdmin = isAdminAccount(st.playerName);
+        if (!isAdmin && st.wallet.chips < table.entryFee) {
           playTone('error', st.soundOn);
           st.setToast(`Fiche insufficienti per ${table.nameIt} (${table.entryFee} fiche). Riscuoti il bonus 4h o scegli un tavolo più basso!`);
           return;
@@ -618,12 +643,14 @@ export const useGameStore = create<AppState>()(
         const seed = `rms-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
         const contract = drawSingleMatchContract(seed);
         set({
-          wallet: {
-            ...st.wallet,
-            chips: st.wallet.chips - table.entryFee,
-            totalChipsSpent: st.wallet.totalChipsSpent + table.entryFee
-          },
-          activeMatchStake: { tableId: table.id, entryFee: table.entryFee, matchId: null },
+          wallet: isAdmin
+            ? st.wallet
+            : {
+                ...st.wallet,
+                chips: st.wallet.chips - table.entryFee,
+                totalChipsSpent: st.wallet.totalChipsSpent + table.entryFee
+              },
+          activeMatchStake: { tableId: table.id, entryFee: isAdmin ? 0 : table.entryFee, matchId: null },
           lastMatchReward: null,
           singleExtraction: {
             seed,
@@ -637,10 +664,14 @@ export const useGameStore = create<AppState>()(
         });
       },
       confirmSingleMatchStart: () => {
-        const ext = get().singleExtraction;
+        const st = get();
+        const ext = st.singleExtraction;
         if (!ext) return;
-        const rules = createSingleMatchRules(ext.contract, ext.customRules ?? get().customRules);
+        const rules = createSingleMatchRules(ext.contract, ext.customRules ?? st.customRules);
+        const isAdmin = isAdminAccount(st.playerName);
+        const table = getCasinoTableById(st.wallet.selectedTableId);
         set({
+          ...(isAdmin ? { activeMatchStake: { tableId: table.id, entryFee: 0, matchId: null } } : {}),
           singleExtraction: null,
           pendingMatch: {
             singleContract: ext.contract,
@@ -654,7 +685,8 @@ export const useGameStore = create<AppState>()(
       rematchSingleSameContract: (contract) => {
         const st = get();
         const table = getCasinoTableById(st.wallet.selectedTableId);
-        if (st.wallet.chips < table.entryFee) {
+        const isAdmin = isAdminAccount(st.playerName);
+        if (!isAdmin && st.wallet.chips < table.entryFee) {
           playTone('error', st.soundOn);
           st.setToast(`Fiche insufficienti per ${table.nameIt} (${table.entryFee} fiche). Riscuoti il bonus 4h o scegli un tavolo più basso!`);
           return;
@@ -663,12 +695,14 @@ export const useGameStore = create<AppState>()(
         const seed = `rms-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
         const rules = createSingleMatchRules(contract, st.customRules);
         set({
-          wallet: {
-            ...st.wallet,
-            chips: st.wallet.chips - table.entryFee,
-            totalChipsSpent: st.wallet.totalChipsSpent + table.entryFee
-          },
-          activeMatchStake: { tableId: table.id, entryFee: table.entryFee, matchId: null },
+          wallet: isAdmin
+            ? st.wallet
+            : {
+                ...st.wallet,
+                chips: st.wallet.chips - table.entryFee,
+                totalChipsSpent: st.wallet.totalChipsSpent + table.entryFee
+              },
+          activeMatchStake: { tableId: table.id, entryFee: isAdmin ? 0 : table.entryFee, matchId: null },
           lastMatchReward: null,
           singleExtraction: null,
           pendingMatch: {
@@ -1285,8 +1319,9 @@ export const useGameStore = create<AppState>()(
           if (!ok) {
             if (cur.phase === 'DRAW') {
               get().dispatchGameAction({ type: 'DRAW_STOCK', playerId: actP.id });
-            } else if (cur.phase === 'PLAY' && actP.hand[0]) {
-              get().dispatchGameAction({ type: 'DISCARD', playerId: actP.id, cardId: actP.hand[0].id });
+            } else if (cur.phase === 'PLAY') {
+              const fallback = fallbackDiscard(cur);
+              if (fallback) get().dispatchGameAction(fallback);
             }
           }
         }, delay);

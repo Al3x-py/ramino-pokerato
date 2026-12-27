@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { PlayingCard } from '@ramino/shared';
 import {
   applyAction,
+  fallbackDiscard,
   buildPreTurnCoachTip,
   CANONICAL_8_CONTRACTS,
   cardPoints,
+  checkDiscardAllowed,
   countTotalCards,
   createDeck,
   createGame,
@@ -14,6 +16,7 @@ import {
   drawSingleMatchContract,
   explainContractError,
   findBestHandPartition,
+  findHandClosePartition,
   findPlayableHandMeldCardIds,
   findPossibleOpenings,
   formatCard,
@@ -48,20 +51,22 @@ it('requires different suits across decks for every opening pair', () => {
   expect(validateOpeningGroups('PAIR', [queens], rules)).not.toBeNull();
 });
 
-it('forbids jokers in all openings even with legacy rules, but allows them after opening', () => {
+it('forbids jokers in openings 1-7 even with legacy rules, while allowing 1 joker per meld in HAND_CLOSE and after opening', () => {
   const legacy = { ...DEFAULT_RULES, allowJokerInOpening: true, allowJokerInStraightFlush: true };
   expect(normalizeRules(legacy).allowJokerInOpening).toBe(false);
   const tris = [c('ks', 13, 'S'), c('kh', 13, 'H'), j()];
   const natural = [tris[0]!, tris[1]!, c('kd', 13, 'D')];
-  for (const contract of CANONICAL_8_CONTRACTS) {
+  for (const contract of CANONICAL_8_CONTRACTS.filter((ct) => ct !== 'HAND_CLOSE')) {
     expect(validateOpeningGroups(contract, [tris], legacy)).toBeNull();
     for (const groups of findPossibleOpenings([...natural, j()], contract, legacy)) {
       expect(groups.flat().some(card => card.isJoker)).toBe(false);
     }
   }
   expect(findPossibleOpenings(tris, 'THREE_OF_A_KIND', legacy)).toHaveLength(0);
+  expect(validateOpeningGroups('HAND_CLOSE', [tris], legacy)).not.toBeNull();
+  expect(validateOpeningGroups('HAND_CLOSE', [[tris[0]!, tris[1]!, j(), j('second')]], legacy)).toBeNull();
   expect(findPossibleOpenings([...natural, j()], 'HAND_CLOSE', legacy)).toEqual([[natural]]);
-  expect(findPossibleOpenings([...natural, j(), j('second')], 'HAND_CLOSE', legacy)).toHaveLength(0);
+  expect(findPossibleOpenings([c('ks', 13, 'S'), j(), j('second')], 'HAND_CLOSE', legacy)).toHaveLength(0);
   expect(validateTableMeld(tris, legacy)).not.toBeNull();
 });
 
@@ -1395,5 +1400,245 @@ describe('Event log card/meld metadata & findPlayableHandMeldCardIds', () => {
     expect(
       findPlayableHandMeldCardIds(multiMeldHand, 'PAIR', true, false, DEFAULT_RULES).sort()
     ).toEqual(['4h', '5h', '6h', 'kd', 'kh', 'ks']);
+  });
+});
+
+describe('Exact HAND_CLOSE solver & Italian discard restrictions', () => {
+  it('solves 14-card HAND_CLOSE with jokers in tris/runs and by splitting a 4-card run', () => {
+    // 14 cards: poker (4) + joker tris (3) + joker run (3) + natural run (3) + 1 discard (1)
+    const handWithJokers: PlayingCard[] = [
+      c('9s', 9, 'S'),
+      c('9h', 9, 'H'),
+      c('9d', 9, 'D'),
+      c('9c', 9, 'C'),
+      c('ks', 13, 'S'),
+      c('kh', 13, 'H'),
+      j('joker-0'),
+      c('4h', 4, 'H'),
+      j('joker-1'),
+      c('6h', 6, 'H'),
+      c('10c', 10, 'C'),
+      c('jc', 11, 'C'),
+      c('qc', 12, 'C'),
+      c('2d', 2, 'D')
+    ];
+    const partJ = findHandClosePartition(handWithJokers, DEFAULT_RULES);
+    expect(partJ).not.toBeNull();
+    expect(validateOpeningGroups('HAND_CLOSE', partJ!, DEFAULT_RULES)).not.toBeNull();
+    const meldedIdsJ = new Set(partJ!.flat().map((x) => x.id));
+    expect(meldedIdsJ.size).toBe(13);
+    expect(meldedIdsJ.has('2d')).toBe(false);
+    expect(findPossibleOpenings(handWithJokers, 'HAND_CLOSE', DEFAULT_RULES)).toHaveLength(1);
+
+    // 14 cards where 4h-5h-6h-7h MUST split so 7h joins 7s+7d as a tris, leaving 2d as 1 discard
+    const splitHand: PlayingCard[] = [
+      c('4h', 4, 'H'),
+      c('5h', 5, 'H'),
+      c('6h', 6, 'H'),
+      c('7h', 7, 'H'),
+      c('7s', 7, 'S'),
+      c('7d', 7, 'D'),
+      c('jc', 11, 'C'),
+      c('qc', 12, 'C'),
+      c('kc', 13, 'C'),
+      c('ac', 14, 'C'),
+      c('9s', 9, 'S'),
+      c('9h', 9, 'H'),
+      c('9d', 9, 'D'),
+      c('2d', 2, 'D')
+    ];
+    const partSplit = findHandClosePartition(splitHand, DEFAULT_RULES);
+    expect(partSplit).not.toBeNull();
+    expect(validateOpeningGroups('HAND_CLOSE', partSplit!, DEFAULT_RULES)).not.toBeNull();
+    const meldedIdsSplit = new Set(partSplit!.flat().map((x) => x.id));
+    expect(meldedIdsSplit.size).toBe(13);
+    expect(meldedIdsSplit.has('2d')).toBe(false);
+
+    // Verify OPEN_HAND accepts joker-containing HAND_CLOSE melds in game state
+    const gClose = createGame({
+      seed: 'hand-close-joker-game',
+      players: [
+        { id: 'p0', name: 'Ale' },
+        { id: 'p1', name: 'Bot', isBot: true }
+      ],
+      rules: createSingleMatchRules('HAND_CLOSE')
+    });
+    gClose.currentTurnIndex = 0;
+    gClose.phase = 'PLAY';
+    gClose.players[0]!.hand = handWithJokers.slice();
+    const opened = applyAction(gClose, {
+      type: 'OPEN_HAND',
+      playerId: 'p0',
+      groups: partJ!.map((gr) => gr.map((x) => x.id))
+    });
+    expect(opened.ok).toBe(true);
+    const closed = applyAction(opened.state, {
+      type: 'DISCARD',
+      playerId: 'p0',
+      cardId: '2d'
+    });
+    expect(closed.ok).toBe(true);
+    expect(closed.state.phase).toBe('MATCH_END');
+  });
+
+  it('rejects discarding attachable natural cards (opened and unopened) except on closing card or deadlock fallback', () => {
+    const g = createGame({
+      seed: 'attach-discard-guard',
+      players: [
+        { id: 'p0', name: 'Ale' },
+        { id: 'p1', name: 'Bot', isBot: true }
+      ],
+      rules: createSingleMatchRules('THREE_OF_A_KIND')
+    });
+    g.currentTurnIndex = 0;
+    g.phase = 'PLAY';
+    g.tableMelds = [
+      {
+        id: 'm-1',
+        ownerId: 'p1',
+        kind: 'RUN',
+        handNumber: 1,
+        cards: [
+          { card: c('5h', 5, 'H'), asRank: 5, asSuit: 'H' },
+          { card: c('6h', 6, 'H'), asRank: 6, asSuit: 'H' },
+          { card: c('7h', 7, 'H'), asRank: 7, asSuit: 'H' }
+        ]
+      }
+    ];
+
+    // Unopened player cannot discard attachable 4h when holding unrestricted 9c
+    g.players[0]!.hasOpened = false;
+    g.players[0]!.hand = [c('4h', 4, 'H'), c('9c', 9, 'C')];
+    const checkUnopened = checkDiscardAllowed(
+      { contract: 'THREE_OF_A_KIND', tableMelds: g.tableMelds, players: g.players, rules: g.rules },
+      g.players[0]!,
+      '4h'
+    );
+    expect(checkUnopened.allowed).toBe(false);
+    expect(checkUnopened.reason).toBe('ATTACHABLE_CARD');
+    expect(applyAction(g, { type: 'DISCARD', playerId: 'p0', cardId: '4h' }).ok).toBe(false);
+
+    // Opened player cannot discard attachable 4h when holding unrestricted 9c
+    g.players[0]!.hasOpened = true;
+    g.players[0]!.openedThisTurn = false;
+    const checkOpened = checkDiscardAllowed(
+      { contract: 'THREE_OF_A_KIND', tableMelds: g.tableMelds, players: g.players, rules: g.rules },
+      g.players[0]!,
+      '4h'
+    );
+    expect(checkOpened.allowed).toBe(false);
+    expect(checkOpened.reason).toBe('ATTACHABLE_CARD');
+    expect(applyAction(g, { type: 'DISCARD', playerId: 'p0', cardId: '4h' }).ok).toBe(false);
+
+    // Deadlock fallback: when ALL cards in hand are restricted, discarding is allowed
+    g.players[0]!.hasOpened = false;
+    g.players[0]!.hand = [c('4h', 4, 'H'), c('8h', 8, 'H')];
+    const checkDeadlock = checkDiscardAllowed(
+      { contract: 'THREE_OF_A_KIND', tableMelds: g.tableMelds, players: g.players, rules: g.rules },
+      g.players[0]!,
+      '4h'
+    );
+    expect(checkDeadlock.allowed).toBe(true);
+    expect(applyAction(g, { type: 'DISCARD', playerId: 'p0', cardId: '4h' }).ok).toBe(true);
+
+    // Final closing discard (hand.length === 1) is always allowed even if attachable
+    const gLast = createGame({
+      seed: 'attach-closing-card',
+      players: [
+        { id: 'p0', name: 'Ale' },
+        { id: 'p1', name: 'Bot', isBot: true }
+      ],
+      rules: createSingleMatchRules('THREE_OF_A_KIND')
+    });
+    gLast.currentTurnIndex = 0;
+    gLast.phase = 'PLAY';
+    gLast.tableMelds = g.tableMelds;
+    gLast.players[0]!.hasOpened = true;
+    gLast.players[0]!.hand = [c('4h', 4, 'H')];
+    expect(applyAction(gLast, { type: 'DISCARD', playerId: 'p0', cardId: '4h' }).ok).toBe(true);
+  });
+
+  it('guards J/Q/K/A discards in PAIR and TWO_PAIR until all active players have opened', () => {
+    for (const contract of ['PAIR', 'TWO_PAIR'] as const) {
+      const g = createGame({
+        seed: `honor-guard-${contract}`,
+        players: [
+          { id: 'p0', name: 'Ale' },
+          { id: 'p1', name: 'Marco', isBot: true }
+        ],
+        rules: createSingleMatchRules(contract)
+      });
+      g.currentTurnIndex = 0;
+      g.phase = 'PLAY';
+      g.players[0]!.hasOpened = true;
+      g.players[1]!.hasOpened = false;
+      g.players[0]!.hand = [
+        c('js', 11, 'S'),
+        c('qh', 12, 'H'),
+        c('kd', 13, 'D'),
+        c('ac', 14, 'C'),
+        c('3c', 3, 'C')
+      ];
+
+      expect(fallbackDiscard(g)).toEqual({ type: 'DISCARD', playerId: 'p0', cardId: '3c' });
+      for (const honorId of ['js', 'qh', 'kd', 'ac']) {
+        const res = checkDiscardAllowed(
+          { contract, tableMelds: g.tableMelds, players: g.players, rules: g.rules },
+          g.players[0]!,
+          honorId
+        );
+        expect(res.allowed).toBe(false);
+        expect(res.reason).toBe('OPENING_HONOR_GUARD');
+        expect(applyAction(g, { type: 'DISCARD', playerId: 'p0', cardId: honorId }).ok).toBe(false);
+      }
+
+      // Once all active players have opened, honor discards are allowed
+      g.players[1]!.hasOpened = true;
+      expect(
+        checkDiscardAllowed(
+          { contract, tableMelds: g.tableMelds, players: g.players, rules: g.rules },
+          g.players[0]!,
+          'ac'
+        ).allowed
+      ).toBe(true);
+      expect(applyAction(g, { type: 'DISCARD', playerId: 'p0', cardId: 'ac' }).ok).toBe(true);
+    }
+  });
+
+  it('guards 5 and 10 discards in STRAIGHT_FLUSH_5 until all active players have opened', () => {
+    const g = createGame({
+      seed: 'sf-pivot-guard',
+      players: [
+        { id: 'p0', name: 'Ale' },
+        { id: 'p1', name: 'Marco', isBot: true }
+      ],
+      rules: createSingleMatchRules('STRAIGHT_FLUSH_5')
+    });
+    g.currentTurnIndex = 0;
+    g.phase = 'PLAY';
+    g.players[0]!.hasOpened = true;
+    g.players[1]!.hasOpened = false;
+    g.players[0]!.hand = [c('5s', 5, 'S'), c('10h', 10, 'H'), c('3c', 3, 'C')];
+
+    for (const pivotId of ['5s', '10h']) {
+      const res = checkDiscardAllowed(
+        { contract: 'STRAIGHT_FLUSH_5', tableMelds: g.tableMelds, players: g.players, rules: g.rules },
+        g.players[0]!,
+        pivotId
+      );
+      expect(res.allowed).toBe(false);
+      expect(res.reason).toBe('STRAIGHT_FLUSH_PIVOT_GUARD');
+      expect(applyAction(g, { type: 'DISCARD', playerId: 'p0', cardId: pivotId }).ok).toBe(false);
+    }
+
+    g.players[1]!.hasOpened = true;
+    expect(
+      checkDiscardAllowed(
+        { contract: 'STRAIGHT_FLUSH_5', tableMelds: g.tableMelds, players: g.players, rules: g.rules },
+        g.players[0]!,
+        '5s'
+      ).allowed
+    ).toBe(true);
+    expect(applyAction(g, { type: 'DISCARD', playerId: 'p0', cardId: '5s' }).ok).toBe(true);
   });
 });

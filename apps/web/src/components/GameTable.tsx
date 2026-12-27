@@ -64,9 +64,7 @@ function PokerStacksCluster({
   if (melds.length === 0) return null;
   return (
     <div className="poker-stacks-cluster" data-testid="poker-stacks-cluster" aria-label={`${label}: ${melds.length}`}>
-      <span className="poker-stacks-label" data-testid="cleared-pokers-pill">
-        {label}: {melds.length}
-      </span>
+      <span className="poker-stacks-label" data-testid="cleared-pokers-pill" title="Poker chiusi">×{melds.length}</span>
       <div className="poker-stacks-row">
         {melds.map((m) => {
           const owner = players.find((p) => p.id === m.ownerId)?.name ?? '';
@@ -351,6 +349,7 @@ export function GameTable() {
   const showcaseRef = useRef<HTMLDivElement>(null);
   const [showcaseBox, setShowcaseBox] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [draggedCardId, setDraggedCardId] = useState<string | null>(null);
+  const [reorderTargetId, setReorderTargetId] = useState<string | null>(null);
   const [hoveredMeldId, setHoveredMeldId] = useState<string | null>(null);
   const [inspectedMeldId, setInspectedMeldId] = useState<string | null>(null);
   const [panoramic, setPanoramic] = useState(false);
@@ -703,6 +702,7 @@ export function GameTable() {
     drag.preview.remove();
     setDraggedCardId(null);
     setHoveredMeldId(null);
+    setReorderTargetId(null);
     if (!touch) return;
     const target = document.elementFromPoint(touch.clientX, touch.clientY);
     const id = target?.closest<HTMLElement>('[data-card-id]')?.dataset.cardId;
@@ -719,11 +719,24 @@ export function GameTable() {
     const cards = orderedHand.filter(c => ids.includes(c.id));
     if (cards.length !== ids.length) return;
     if (!view.viewerHasOpened) {
-      if (cards.some(card => card.isJoker)) {
+      if (view.contract !== 'HAND_CLOSE' && cards.some(card => card.isJoker)) {
         return st.setToast(st.locale === 'en' ? 'Open without jokers. Deselect the joker.' : 'Per aprire servono carte senza jolly. Deseleziona il jolly.');
       }
-      const options = ids.length ? findPossibleOpenings(cards, view.contract, view.rules, 12) : possibleOpenings;
-      const opening = options.find(groups => !ids.length || groups.flat().length === ids.length);
+      let opening: PlayingCard[][] | undefined;
+      if (view.contract === 'HAND_CLOSE') {
+        if (ids.length === 0) {
+          opening = possibleOpenings[0];
+        } else {
+          const handCloseOptions = findPossibleOpenings(cards, 'HAND_CLOSE', view.rules, 4);
+          opening = handCloseOptions[0];
+          if (!opening && ids.length >= view.viewerHand.length - 1) {
+            opening = possibleOpenings[0];
+          }
+        }
+      } else {
+        const options = ids.length ? findPossibleOpenings(cards, view.contract, view.rules, 12) : possibleOpenings;
+        opening = options.find(groups => !ids.length || groups.flat().length === ids.length);
+      }
       if (!opening) return st.setToast(contractMeta.descIt);
       st.dispatchGameAction({ type: 'OPEN_HAND', playerId: view.viewerId,
         groups: opening.map(group => group.map(c => c.id)) });
@@ -1138,7 +1151,11 @@ export function GameTable() {
         )}
 
         {/* Player Cards Strip */}
-        <div className="hand-scroll" onDragEnd={() => { setDraggedCardId(null); setHoveredMeldId(null); }}>
+        <div
+          className="hand-scroll"
+          onDragEnd={() => { setDraggedCardId(null); setHoveredMeldId(null); setReorderTargetId(null); }}
+          onDragLeave={(e) => { if (e.currentTarget === e.target) setReorderTargetId(null); }}
+        >
           <div className="hand-cards-strip"
             onTouchStart={e => {
               suppressClick.current = null;
@@ -1175,8 +1192,10 @@ export function GameTable() {
                 if (finger.current !== d || !d.preview) return;
                 const under = document.elementFromPoint(d.x, d.y);
                 const mid = under?.closest<HTMLElement>('[data-meld-id]')?.dataset.meldId ?? null;
+                const cid = under?.closest<HTMLElement>('[data-card-id]')?.dataset.cardId ?? null;
                 d.preview.style.translate = `calc(${d.x}px - 50%) calc(${d.y}px - 95%)`;
                 setHoveredMeldId(mid);
+                setReorderTargetId(cid && !dragIds(d.id).includes(cid) ? cid : null);
               });
             }}
             onTouchCancel={() => finishTouch()}
@@ -1185,12 +1204,18 @@ export function GameTable() {
               const group = groupOf(card.id);
               const previous = groupOf(orderedHand[index - 1]?.id);
               const isCoachCard = coachCardSet.has(card.id);
+              let dropIndicator: 'before' | 'after' | undefined;
+              if (draggedCardId && reorderTargetId === card.id && !moving.includes(card.id)) {
+                const fromIdx = orderedHand.findIndex((c) => c.id === draggedCardId);
+                dropIndicator = fromIdx >= 0 && fromIdx < index ? 'after' : 'before';
+              }
               return (
                 <CardView
                   key={card.id}
                   cardId={card.id}
                   group={group >= 0 ? group % 4 : undefined}
                   gap={index > 0 && previous !== group}
+                  dropIndicator={dropIndicator}
                   card={card}
                   colorblind={st.colorblind}
                   selected={st.selectedIds.includes(card.id)}
@@ -1211,10 +1236,14 @@ export function GameTable() {
                     }
                     setDraggedCardId(card.id);
                   }}
-                  onDragOver={(e) => e.preventDefault()}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    if (draggedCardId) setReorderTargetId(!moving.includes(card.id) ? card.id : null);
+                  }}
                   onDrop={() => {
                     if (draggedCardId) st.reorderHand(draggedCardId, card.id);
                     setDraggedCardId(null);
+                    setReorderTargetId(null);
                   }}
                 />
               );
@@ -1296,9 +1325,13 @@ export function GameTable() {
                   {lockedAfterOpen
                     ? 'Aperto ✓'
                     : !view.viewerHasOpened
-                      ? possibleOpenings.length > 0
-                        ? `${t.openCta} ✨`
-                        : t.openCta
+                      ? view.contract === 'HAND_CLOSE'
+                        ? possibleOpenings.length > 0
+                          ? 'Chiudi in mano ✨'
+                          : 'Chiudi in mano'
+                        : possibleOpenings.length > 0
+                          ? `${t.openCta} ✨`
+                          : t.openCta
                       : st.selectedIds.length >= 3
                         ? t.meldCta
                         : t.attachCta}

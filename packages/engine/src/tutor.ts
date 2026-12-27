@@ -1,6 +1,6 @@
 import type { PlayingCard, RulesConfig, TableMeld } from '@ramino/shared';
 import { cardPoints, formatCard } from './cards.js';
-import type { PlayerGameView } from './game.js';
+import { checkDiscardAllowed, type PlayerGameView } from './game.js';
 import {
   canReplaceJoker,
   findBestHandPartition,
@@ -249,8 +249,16 @@ export function suggestBestMove(view: PlayerGameView): TutorSuggestion {
       }
     }
 
-    // Recommend discarding the lowest-synergy card (avoiding Jokers)
-    const candidates = hand.slice().sort((a, b) => {
+    // Recommend discarding the lowest-synergy allowed card (avoiding Jokers)
+    const playerCtx = {
+      id: view.viewerId,
+      hand,
+      hasOpened: view.viewerHasOpened,
+      openedThisTurn: view.viewerOpenedThisTurn
+    };
+    const allowedDiscards = hand.filter((c) => checkDiscardAllowed(view, playerCtx, c.id).allowed);
+    const discardPool = allowedDiscards.length > 0 ? allowedDiscards : hand;
+    const candidates = discardPool.slice().sort((a, b) => {
       if (a.isJoker !== b.isJoker) return a.isJoker ? 1 : -1;
       return cardSynergyScore(a, hand, rules) - cardSynergyScore(b, hand, rules);
     });
@@ -295,7 +303,7 @@ const CONTRACT_ERROR_HINTS: Record<string, string> = {
   TWO_PAIR: 'Mano 2: servono 2 coppie di valori diversi, almeno una di figure (J, Q, K) o Assi.',
   THREE_OF_A_KIND: 'Mano 3: serve 1 tris (3 carte stesso valore, semi diversi).',
   FULL_HOUSE: 'Mano 4: serve 1 full (1 tris + 1 coppia di valori diversi).',
-  STRAIGHT_5: 'Mano 5: serve una scala di 5 carte consecutive (A-2-3-4-5 oppure 10-J-Q-K-A).',
+  STRAIGHT_5: 'Mano 5: serve la Scala 40 (combinazioni valide per almeno 40 punti, senza Jolly).',
   FOUR_OF_A_KIND: 'Mano 6: serve 1 poker (4 carte stesso valore, 4 semi diversi).',
   STRAIGHT_FLUSH_5: 'Mano 7: serve una scala colore di 5 carte consecutive dello stesso seme (senza Jolly).',
   HAND_CLOSE: 'Mano 8: devi calare tutte le combinazioni in una sola volta (massimo 1 carta per scartare).'

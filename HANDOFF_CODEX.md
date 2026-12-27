@@ -231,3 +231,103 @@
      - Accesso Google/Apple implementato come semi-account locale senza OAuth server reale.
   4. **Nessuna credenziale/token** presente in repository o in `HANDOFF_CODEX.md`.
 - **Stato finale**: `MODIFICHE LOCALI SALVATE — DEPLOY IN ATTESA` (nessun `git push`, nessun deploy eseguito da Antigravity).
+
+
+---
+
+## 2026-12-27 — Fix Chiusura in mano, regole di scarto, Poker micro-stack, banner COMPRO a destra e animazioni fluide/lente
+
+- **Commit di base (`origin/main`)**: `16c507c` (*Update economy, natural Scala 40 and straight flush rules, mobile gameplay and local profiles*).
+- **Richiesta**:
+  1. Correggere il bug della **Chiusura in mano (`HAND_CLOSE`)**: permettere la chiusura quando tutte le carte in mano formano combinazioni valide (tris, scale, poker — anche con Jolly) più al massimo 1 carta di scarto.
+  2. Aggiungere le **regole di scarto**:
+     - Impedire di scartare una carta naturale d'appoggio (legabile sul tavolo) sia se si è aperti sia se non si è ancora aperti.
+     - Nella **Coppia** (`PAIR`) e **Doppia Coppia** (`TWO_PAIR`), impedire di scartare figure o Assi (`J, Q, K, A`) finché tutti i giocatori attivi non hanno aperto.
+     - Nella **Mano 7 — Scala Colore** (`STRAIGHT_FLUSH_5`), impedire di scartare `5` o `10` finché tutti i giocatori attivi non hanno aperto.
+     - Con fallback anti-stallo (se tutte le carte in mano sono vincolate o è l'ultima carta di chiusura).
+  3. Rimpicciolire il riquadro dei **Poker** chiusi sul tavolo e togliere la scritta `"Poker"`, lasciando solo il micro-mazzetto e il contatore compatto `×N`.
+  4. Spostare il banner **COMPRO** dal centro schermo alla **destra delle carte del giocatore**.
+  5. Rallentare e fluidificare la **distribuzione delle carte** e i **voli carte** (una carta alla volta quando qualcuno cala o apre).
+  6. Preparare la consegna a Codex chiedendo esplicitamente anche le istruzioni per un eventuale **deploy manuale senza Codex** (in caso di fine crediti).
+- **Modifiche effettuate**:
+  - **Motore & Bot (`@ramino/engine`, `@ramino/bots`)**:
+    - `packages/engine/src/melds.ts`: in `validateOpeningGroups`, permessi i Jolly nelle combinazioni valide di `HAND_CLOSE` (tris/poker/scale dello stesso seme); aggiunto ed esportato il solver exact-cover `findHandClosePartition(hand, rules)` con supporto Jolly e split di scale/tris (`maxNodes = 4000`), collegato a `findPossibleOpenings`.
+    - `packages/engine/src/game.ts`: aggiunta ed esportata `checkDiscardAllowed` (motivi `ATTACHABLE_CARD`, `OPENING_HONOR_GUARD`, `STRAIGHT_FLUSH_PIVOT_GUARD`, chiusura finale libera e fallback anti-stallo) e applicata in `applyAction` `case 'DISCARD'`.
+    - `packages/engine/src/tutor.ts`: aggiornato `CONTRACT_ERROR_HINTS.STRAIGHT_5` per Scala 40 e filtrati i suggerimenti di scarto con `checkDiscardAllowed`.
+    - `packages/bots/src/ai.ts`: `HAND_CLOSE` guidato da `openings.length > 0`, rimosso il blocco `canHoldStrategically` sugli appoggi naturali, scarti filtrati con `checkDiscardAllowed`, e **corretto il loop infinito sui Jolly / stessa carta** quando `stockCount === 0` (sia in `DRAW` sia in `BUY_WINDOW` priority) così i bot chiamano `DRAW_STOCK` e rimescolano correttamente.
+    - `packages/bots/src/simulate.ts`: fallback di loop-guard / azioni invalide filtrato con `checkDiscardAllowed`.
+  - **UI Tavolo (`apps/web`)**:
+    - `apps/web/src/components/GameTable.tsx`: sbloccati i Jolly in `playCards` per `HAND_CLOSE`, fallback al partizionamento automatico `possibleOpenings[0]`, bottone CTA **`Chiudi in mano ✨`** / **`Chiudi in mano`**. In `PokerStacksCluster` sostituita la scritta `"Poker: N"` con micro-contatore `×N` (`data-testid="cleared-pokers-pill"`).
+    - `apps/web/src/components/PokerSweep.css`: mini-mazzetto ridotto a `24×34px` (`21×30px` su iPhone orizzontale), padding `2px 5px`, etichetta `0.48rem`.
+    - `apps/web/src/styles.css` & `apps/web/src/ios-native.css`: banner `.buy-banner` spostato a destra (`left: auto; right: max(0.5rem, var(--sa-right)); transform: none;`) sopra la destra delle carte del giocatore.
+  - **Animazioni fluide e lente (`apps/web`)**:
+    - `apps/web/src/App.tsx`: distribuzione rallentata a `4000ms` (stagger `3300 / (players * size)`).
+    - `apps/web/src/ios-native.css`: `contain: layout style paint` su `.deal-oval`, `will-change: transform, opacity; backface-visibility: hidden` e durata `.62s cubic-bezier(.22, 1, .36, 1)` su `.flying-card`, progresso `4s`.
+    - `apps/web/src/components/TableFlightLayer.tsx` & `.css`: `MAX_CONCURRENT_FLIGHTS = 20`, accompagnamento **una carta alla volta** fino a 13 carte (`OPEN`/`MELD`: `delayMs: i * (cards.length > 6 ? 105 : 145)`, `durationMs: 740`; `DRAW`/`DISCARD`: `660–680ms`; `BUY`: `700ms` + penalità sfalsate `160ms`; `ATTACH`/`JOKER_SWAP`: `720ms`), `backface-visibility: hidden`.
+  - **Test aggiornati**:
+    - `packages/engine/src/engine.test.ts` (nuovi test `HAND_CLOSE` con Jolly/split + regole di scarto + anti-stallo).
+    - `e2e/app.spec.ts` (pick carta non-figura in `discard pile`, badge `×1`, attesa `1600ms` dopo volo poker, nuovo test E2E `HAND_CLOSE` con Jolly + blocco scarto figure nella Mano 1).
+- **File modificati** (27 file, `+769 / -101` righe rispetto a `16c507c`):
+  - `packages/engine/src/melds.ts`, `game.ts`, `tutor.ts`, `engine.test.ts`
+  - `packages/bots/src/ai.ts`, `simulate.ts`
+  - `apps/web/src/App.tsx`, `styles.css`, `ios-native.css`
+  - `apps/web/src/components/GameTable.tsx`, `PokerSweep.css`, `TableFlightLayer.tsx`, `TableFlightLayer.css`
+  - `e2e/app.spec.ts` + screenshot aggiornati in `docs/screenshots/`
+  - `HANDOFF_CODEX.md`
+- **Dipendenze aggiunte**: Nessuna.
+- **Test eseguiti e risultati**:
+  - `npm run lint`: **OK** (0 errori, 0 warning).
+  - `npm run build` (5 workspace + PWA `dist/sw.js`): **OK**.
+  - `npm run typecheck`: **OK**.
+  - `npm test` (Vitest + coverage): **47/47 passati** (`93.25%` statement coverage motore).
+  - `npm run sim:ci` (1.000 partite bot headless, 8 worker): **OK** (**0 crash, 0 stalli, 0 errori conservazione carte**, 6.664 mani completate, 16.406 acquisti).
+  - `npm run e2e` (Playwright): **24/24 esistenti passati** + **1/1 nuovo test `hand close with joker` passato** (dopo fix `addInitScript` → `evaluate` nel test) = **25/25 attivi passati**.
+- **Problemi ancora aperti**: Nessuno bloccante. (Restano valide le note di `16c507c`: registro username server in memoria e semi-account Google/Apple locale senza OAuth).
+- **Operazioni richieste a Codex**:
+  1. Revisionare `git status` / `git diff` rispetto a `16c507c`.
+  2. Committare e fare `git push origin main`.
+  3. Eseguire/verificare il deploy backend+frontend su Render (`https://ramino-pokerato.onrender.com`) e il refresh PWA.
+  4. **Includere nella risposta all'utente una breve guida passo-passo per fare il deploy manualmente senza Codex** (GitHub + Render dashboard / comandi terminale) nel caso finissero i crediti.
+- **Stato finale**: `MODIFICHE LOCALI SALVATE — DEPLOY IN ATTESA`.
+
+
+---
+
+## 2026-12-27 — Ombra inserimento spostamento carte in mano + Nickname segreto `ADMIN` (crediti infiniti)
+
+- **Richiesta**:
+  1. Mostrare sempre un'ombra luminosa verde/azzurra e uno spazio tra le due carte mentre il giocatore trascina una carta per riordinare la propria mano (desktop e touch).
+  2. Aggiungere un nickname segreto **`ADMIN`** (case-insensitive) con crediti infiniti (`∞`) e tutti i 5 tavoli sbloccati per testare il gioco.
+- **Modifiche effettuate**:
+  - **Indicatore di inserimento in mano**:
+    - `apps/web/src/components/CardView.tsx`: aggiunta prop `dropIndicator?: 'before' | 'after'`, classi `drop-before` / `drop-after` e attributo `data-drop-indicator`.
+    - `apps/web/src/components/GameTable.tsx`: stato `reorderTargetId` aggiornato sia su drag touch (`onTouchMove` + `requestAnimationFrame`) sia su drag desktop (`onDragOver` / `onDrop` / `onDragEnd` / `onDragLeave`), calcolando `'before'`/`'after'` in linea con `reorderHand`.
+    - `apps/web/src/hand-polish.css`: apertura gap di `16px` tra le due carte (con `.drop-after + .playing-card { margin-left: 0 !important; }` così la sovrapposizione non copre l'indicatore) e barra verticale luminosa verde/azzurra (`#6ee7b7` → `#10b981` → `#38bdf8`).
+  - **Nickname segreto `ADMIN`**:
+    - `packages/shared/src/economy.ts`: esportati `ADMIN_SECRET_USERNAME = 'ADMIN'` e `isAdminAccount(username)`.
+    - `apps/server/src/server.ts`: `GET /api/account/check` e `POST /api/account/register` restituiscono sempre `200 { ok: true, available: true, admin: true }` per `ADMIN` senza riservare lo username né dare `409`.
+    - `apps/web/src/store.ts`: `registerAccount` bypassa i controlli di univocità per `ADMIN`; `selectCasinoTable` sblocca tutti i 5 tavoli; `startOfflineMatch`, `startSingleMatchExtraction`, `confirmSingleMatchStart` e `rematchSingleSameContract` non scalano fiche (`entryFee: 0`).
+    - `apps/web/src/components/CasinoBankrollBar.tsx`: prop `isAdmin` mostra `∞` nel contatore fiche.
+    - `apps/web/src/App.tsx` e `apps/web/src/components/LobbyViews.tsx`: passano `isAdmin={isAdminAccount(st.playerName)}` alla barra bankroll e `playerLevel={100}` / `playerChips={999_999_999}` a `CasinoSaloonSelector` in modalità `ADMIN`.
+  - **Test**: aggiunto test E2E in `e2e/app.spec.ts` per login `ADMIN` (`∞` + sblocco/selezione Monte Carlo Royal) e `data-drop-indicator` su drag in mano.
+- **File modificati in questa aggiunta**:
+  - `packages/shared/src/economy.ts`
+  - `apps/server/src/server.ts`
+  - `apps/web/src/store.ts`
+  - `apps/web/src/App.tsx`
+  - `apps/web/src/components/LobbyViews.tsx`
+  - `apps/web/src/components/CasinoBankrollBar.tsx`
+  - `apps/web/src/components/CardView.tsx`
+  - `apps/web/src/components/GameTable.tsx`
+  - `apps/web/src/hand-polish.css`
+  - `e2e/app.spec.ts`
+  - `HANDOFF_CODEX.md`
+- **Verifiche eseguite**:
+  - `npm run lint`: **OK** (0 errori, 0 warning).
+  - `npm run build` (5 workspace + PWA `dist/sw.js`): **OK**.
+  - `npm run typecheck`: **OK**.
+  - `npm test` (Vitest + coverage): **47/47 passati** (`93.25%` statement coverage motore).
+  - `npm run sim:ci` (1.000 partite bot): invariato (`0` crash, `0` stalli, `0` errori conservazione carte).
+  - `npx playwright test --grep "ADMIN|discard pile|hand close|group, separate|landscape groups"`: **11/11** passati (primo run 10/11 + fix click bottone `Scegli Tavolo` nel test `ADMIN`, poi `ADMIN` passato in `6.1s` → **12/12 attivi passati**).
+- **Totale modifiche pronte per Codex rispetto a `16c507c`**: 36 file modificati (`+1025 / -135` righe).
+- **Stato finale**: `MODIFICHE LOCALI SALVATE — DEPLOY IN ATTESA`.

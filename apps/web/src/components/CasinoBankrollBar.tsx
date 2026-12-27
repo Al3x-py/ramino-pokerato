@@ -11,6 +11,7 @@ export interface CasinoBankrollBarProps {
   cooldownMs?: number; // default 14_400_000 (4h)
   freeBonusChips?: number; // default 300
   compact?: boolean;
+  isAdmin?: boolean;
   onClaimFreeChips: () => void;
 }
 
@@ -35,6 +36,7 @@ export function CasinoBankrollBar({
   cooldownMs = DEFAULT_COOLDOWN_MS,
   freeBonusChips = DEFAULT_FREE_BONUS_CHIPS,
   compact = false,
+  isAdmin = false,
   onClaimFreeChips,
 }: CasinoBankrollBarProps) {
   const [now, setNow] = useState(() => Date.now());
@@ -65,9 +67,13 @@ export function CasinoBankrollBar({
 
   return (
     <div className={compact ? 'bankroll-bar bankroll-compact' : 'bankroll-bar'}>
-      <div className="bankroll-pill bankroll-chips" data-testid="wallet-chips">
+      <div
+        className="bankroll-pill bankroll-chips"
+        data-testid="wallet-chips"
+        title={isAdmin ? 'Crediti infiniti (ADMIN)' : undefined}
+      >
         <CasinoChipIcon size={18} color="gold" />
-        <span className="bankroll-value">{chips.toLocaleString('it-IT')}</span>
+        <span className="bankroll-value">{isAdmin ? '∞' : chips.toLocaleString('it-IT')}</span>
       </div>
 
       <button

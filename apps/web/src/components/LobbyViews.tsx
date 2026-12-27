@@ -22,6 +22,7 @@ import {
   getLeagueForElo,
   getLevelFromTrophies,
   getLevelWinBonus,
+  isAdminAccount,
   type BotArchetype,
   type RulesConfig
 } from '@ramino/shared';
@@ -45,6 +46,7 @@ export function HomeLobbyView() {
   const lvlWinBonus = getLevelWinBonus(lvlInfo.level);
   const activeTable = getCasinoTableById(st.wallet.selectedTableId);
   const providerLabel = PROVIDER_LABELS[st.account?.provider ?? 'guest'];
+  const isAdmin = isAdminAccount(st.playerName);
 
   const today = new Date().toISOString().slice(0, 10);
   const daily = st.stats.dailyProgress.date === today ? st.stats.dailyProgress : { plays: 0, buys: 0, opens: 0 };
@@ -118,14 +120,15 @@ export function HomeLobbyView() {
               levelWinBonus={lvlWinBonus}
               lastFreeClaimAt={st.wallet.lastFreeClaimAt}
               freeBonusChips={FREE_BONUS_CHIPS}
+              isAdmin={isAdmin}
               onClaimFreeChips={st.claimFreeChips}
             />
           </div>
           <CasinoSaloonSelector
             tables={CASINO_TABLES}
             selectedTableId={st.wallet.selectedTableId}
-            playerLevel={lvlInfo.level}
-            playerChips={st.wallet.chips}
+            playerLevel={isAdmin ? 100 : lvlInfo.level}
+            playerChips={isAdmin ? 999_999_999 : st.wallet.chips}
             levelWinBonus={lvlWinBonus}
             locale={st.locale}
             onSelectTable={st.selectCasinoTable}

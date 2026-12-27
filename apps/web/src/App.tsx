@@ -1,6 +1,6 @@
 import { useEffect, type CSSProperties } from 'react';
 import { BarChart3, Gamepad2, Sliders, Trophy, Users } from 'lucide-react';
-import { FREE_BONUS_CHIPS, getLeagueForElo, getLevelFromTrophies, getLevelWinBonus, UI_STRINGS } from '@ramino/shared';
+import { FREE_BONUS_CHIPS, getLeagueForElo, getLevelFromTrophies, getLevelWinBonus, isAdminAccount, UI_STRINGS } from '@ramino/shared';
 import { useGameStore, type ScreenMode } from './store';
 import { useResponsiveCardScale } from './lib/useResponsiveCardScale';
 import { AuthOnboardingModal } from './components/AuthOnboardingModal';
@@ -39,7 +39,7 @@ function Distribution({ players, size }: { players: number; size: number }) {
           '--deal-x': `${x! * 35 + (x ? 0 : n * 1.65)}cqw`,
           '--deal-y': `${y! * 34 + (x ? n * 2.4 : 0)}cqh`,
           '--deal-angle': `${x! * 90 + n * 2}deg`,
-          animationDelay: `${120 + i * 2650 / (players * size)}ms`
+          animationDelay: `${120 + i * 3300 / (players * size)}ms`
         } as CSSProperties} />;
       })}
     </div>
@@ -52,6 +52,7 @@ export function App() {
   const league = getLeagueForElo(st.offlineElo);
   const lvlInfo = getLevelFromTrophies(st.wallet.trophies);
   const lvlWinBonus = getLevelWinBonus(lvlInfo.level);
+  const isAdmin = isAdminAccount(st.playerName);
   const t = UI_STRINGS[st.locale];
 
   // Sync theme attribute on mount
@@ -92,7 +93,7 @@ export function App() {
 
   useEffect(() => {
     if (!st.pendingMatch) return;
-    const id = window.setTimeout(st.dealMatch, 3200);
+    const id = window.setTimeout(st.dealMatch, 4000);
     return () => window.clearTimeout(id);
   }, [st.pendingMatch, st.dealMatch]);
 
@@ -162,6 +163,7 @@ export function App() {
               levelWinBonus={lvlWinBonus}
               lastFreeClaimAt={st.wallet.lastFreeClaimAt}
               freeBonusChips={FREE_BONUS_CHIPS}
+              isAdmin={isAdmin}
               onClaimFreeChips={st.claimFreeChips}
             />
           </div>

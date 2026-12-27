@@ -95,7 +95,8 @@ for (const gesture of ['tap', 'drag']) {
     const cards = page.locator('[data-card-id]');
     await expect(cards).toHaveCount(14);
     const pile = page.locator('.discard-target');
-    const card = cards.first();
+    // Pick a non-honor card so Hand 1 (PAIR) opening honor guard allows discarding it
+    const card = cards.locator(':scope:not([data-card-id^="joker"]):not([data-card-id$="-11"]):not([data-card-id$="-12"]):not([data-card-id$="-13"]):not([data-card-id$="-14"])').first();
     const id = await card.getAttribute('data-card-id');
     await expect(pile).toBeDisabled();
     if (gesture === 'tap') {
@@ -491,7 +492,7 @@ test('shows cleared Pokers pill when natural 4-card Pokers are swept off the tab
   await page.goto('/');
   await page.getByRole('button', { name: /Riprendi Mano/i }).click();
   await expect(page.getByTestId('poker-stacks-cluster')).toBeVisible();
-  await expect(page.getByTestId('cleared-pokers-pill')).toContainText('Poker: 1');
+  await expect(page.getByTestId('cleared-pokers-pill')).toContainText('×1');
   const stack = page.getByTestId('poker-stack').first();
   await expect(stack.locator('.playing-card')).toHaveCount(4);
   await stack.click();
@@ -666,13 +667,65 @@ test('natural poker stays grouped as a compact 4-card stack on table and a joker
   await pick('d0-C-13');
   await open.click();
   await page.getByTestId('card-flight').first().waitFor({ state: 'visible' });
-  // Wait for flight animation to finish so screenshot shows final clean grouped stack
-  await page.waitForTimeout(750);
+  // Wait for slower one-by-one flight animation to finish so screenshot shows final clean grouped stack
+  await page.waitForTimeout(1600);
   const cluster = page.getByTestId('poker-stacks-cluster');
   await expect(cluster).toBeVisible();
-  await expect(page.getByTestId('cleared-pokers-pill')).toContainText('Poker: 1');
+  await expect(page.getByTestId('cleared-pokers-pill')).toContainText('×1');
   await expect(page.getByTestId('poker-stack').first().locator('.playing-card')).toHaveCount(4);
   await page.screenshot({path:join(SHOTS_DIR,'iphone-poker.png')});
+});
+
+test('hand close with joker and final discard closes the hand, and pair honor guard blocks discarding figures', async ({ page }, info) => {
+  test.skip(info.project.name !== 'iphone-16-landscape');
+  const deck = createDeck();
+
+  // 1) Verify Hand 1 (PAIR) blocks discarding a King while someone has not opened
+  const pairGame = createGame({ seed: 'honor-guard', players: [{ id: 'opp', name: 'Ada', isBot: true }, { id: 'human', name: 'Tu' }] });
+  pairGame.phase = 'PLAY';
+  pairGame.handNumber = 1;
+  pairGame.currentTurnIndex = 1;
+  pairGame.players[1]!.hand = ['d0-H-13', 'd0-C-4', 'd0-D-7'].map((id) => deck.find((c) => c.id === id)!);
+  await page.goto('/');
+  await page.evaluate((saved) => {
+    localStorage.setItem('ramino-pokerato-store-v1', JSON.stringify({
+      version: 2,
+      state: { localGame: saved, handOrder: saved.players[1]!.hand.map((c: { id: string }) => c.id), autoCoachEnabled: false, soundOn: false }
+    }));
+  }, pairGame);
+  await page.reload();
+  await page.getByRole('button', { name: /Riprendi Mano/i }).click();
+  await page.locator('[data-card-id="d0-H-13"]').click({ position: { x: 8, y: 24 } });
+  await page.locator('.discard-target').click();
+  await expect(page.locator('.toast-float')).toContainText(/figure o Assi/i);
+  await expect(page.locator('[data-card-id]')).toHaveCount(3);
+
+  // 2) Verify Hand 8 (HAND_CLOSE) with 14 cards (tris + poker + run with Joker + 1 discard) closes cleanly
+  const closeGame = createGame({ seed: 'hand-close-e2e', players: [{ id: 'opp', name: 'Ada', isBot: true }, { id: 'human', name: 'Tu' }] });
+  closeGame.phase = 'PLAY';
+  closeGame.handNumber = 8;
+  closeGame.currentTurnIndex = 1;
+  const closeIds = [
+    'd0-H-9', 'd0-D-9', 'd0-S-9',
+    'd0-H-5', 'd0-D-5', 'd0-S-5', 'd0-C-5',
+    'd0-C-7', 'joker-0', 'd0-C-9',
+    'd0-H-12', 'd0-D-12', 'd0-C-12',
+    'd0-S-2'
+  ];
+  closeGame.players[1]!.hand = closeIds.map((id) => deck.find((c) => c.id === id)!);
+  await page.evaluate((saved) => {
+    localStorage.setItem('ramino-pokerato-store-v1', JSON.stringify({
+      version: 2,
+      state: { localGame: saved, handOrder: saved.players[1]!.hand.map((c: { id: string }) => c.id), autoCoachEnabled: false, soundOn: false }
+    }));
+  }, closeGame);
+  await page.reload();
+  await page.getByRole('button', { name: /Riprendi Mano/i }).click();
+  await page.getByRole('button', { name: /Chiudi in mano/i }).click();
+  await expect(page.locator('[data-card-id]')).toHaveCount(1);
+  await page.locator('[data-card-id="d0-S-2"]').click({ position: { x: 8, y: 24 } });
+  await page.locator('.discard-target').click();
+  await expect(page.getByRole('dialog', { name: 'Riepilogo mano' })).toBeVisible();
 });
 
 test('blue shadow highlights all playable melds in hand and flights fire on draw/discard', async ({ page }, info) => {
@@ -774,4 +827,32 @@ test('one continuous clock across bot draw and play', async ({page},info) => {
   await expect(clock.locator('text')).toHaveText('3',{timeout:4500});
   expect(await original!.evaluate(el => el.isConnected)).toBe(true);
   await expect(clock).toHaveCount(0,{timeout:4200});
+});
+
+test('secret ADMIN nickname grants infinite credits & unlocks all tables, and drag shows reorder glow', async ({ page }, info) => {
+  test.skip(info.project.name !== 'macbook-pro');
+  await page.goto('/');
+  await page.getByTestId('auth-username-input').fill('ADMIN');
+  await page.getByTestId('auth-submit-btn').click();
+  await expect(page.getByTestId('auth-onboarding-modal')).toHaveCount(0);
+  await expect(page.getByTestId('wallet-chips').first()).toContainText('∞');
+
+  // Monte Carlo Royal (normally Lv.20 / 1000 chips) is unlocked and selectable
+  const monteCarlo = page.getByTestId('saloon-card-montecarlo');
+  await expect(monteCarlo).toBeVisible();
+  await monteCarlo.getByRole('button', { name: /Scegli Tavolo/i }).click();
+  await expect(page.locator('.active-saloon-chip')).toContainText(/Monte Carlo Royal/i);
+
+  // Start a match with 0 chip restriction and test hand reorder drop indicator on desktop drag
+  await page.getByRole('button', { name: /Partita Completa/i }).click();
+  await expect(page.getByText(/Mano 1\/8/i)).toBeVisible({ timeout: 7000 });
+  const cards = page.locator('.hand-cards-strip [data-card-id]');
+  await expect(cards.first()).toBeVisible();
+  const src = cards.nth(0);
+  const dst = cards.nth(2);
+  await src.dispatchEvent('dragstart', { dataTransfer: await page.evaluateHandle(() => new DataTransfer()) });
+  await dst.dispatchEvent('dragover');
+  await expect(dst).toHaveAttribute('data-drop-indicator', 'after');
+  await dst.dispatchEvent('drop');
+  await expect(page.locator('[data-drop-indicator]')).toHaveCount(0);
 });

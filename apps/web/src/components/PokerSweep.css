@@ -3,8 +3,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 3px 8px;
+  gap: 4px;
+  padding: 2px 5px;
   border-radius: 10px;
   background: rgba(4, 24, 18, 0.82);
   border: 1px solid rgba(251, 191, 36, 0.45);
@@ -31,19 +31,20 @@
 }
 
 .poker-stacks-label {
-  font-size: 0.62rem;
+  font-size: 0.48rem;
   font-weight: 800;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.02em;
   text-transform: uppercase;
   color: #fde68a;
+  opacity: 0.78;
   white-space: nowrap;
   flex-shrink: 0;
 }
 
 .poker-stack-group {
-  --poker-w: 32px;
-  --poker-h: 44px;
-  --poker-peek: 5px;
+  --poker-w: 24px;
+  --poker-h: 34px;
+  --poker-peek: 3.5px;
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -126,14 +127,14 @@
 
 @container appview (orientation: landscape) and (max-height: 500px) {
   .poker-stacks-cluster {
-    padding: 3px 7px;
-    gap: 5px;
+    padding: 2px 5px;
+    gap: 4px;
   }
 
   .poker-stack-group {
-    --poker-w: 28px;
-    --poker-h: 38px;
-    --poker-peek: 4px;
+    --poker-w: 21px;
+    --poker-h: 30px;
+    --poker-peek: 3px;
   }
 
   .melds-showcase .poker-stacks-cluster .poker-stack-cards .playing-card.meld-card .card-corner {

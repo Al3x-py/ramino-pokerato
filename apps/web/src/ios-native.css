@@ -209,7 +209,7 @@ html.is-table #root {
   .table-shell .oval-center {padding:44px 155px 1px}
   .oval-center .melds-empty-sub {font-size:11px}
   .oval-seat .seat-name {font-size:12px}
-  .table-shell .buy-banner {bottom:calc(124px + var(--sa-bottom))}
+  .table-shell .buy-banner {left:auto;right:max(0.5rem, var(--sa-right));transform:none;width:min(275px, 46vw);padding:0.4rem 0.55rem;gap:0.42rem;bottom:calc(88px + var(--sa-bottom))}
   .kbd-hint {display:none}
 }
 @container appview (orientation:landscape) and (max-height:365px) {
@@ -303,6 +303,7 @@ html.is-table #root {
 /* The four hands build up in dealing order. */
 .deal-oval {
   container-type:size;
+  contain:layout style paint;
   width:min(80cqw, 82cqh, 500px);aspect-ratio:2.05;position:relative;
   border-radius:50%;border:2px solid #c69f55;
   background:radial-gradient(ellipse,#19664d,#0b412f);
@@ -317,11 +318,11 @@ html.is-table #root {
 .deal-oval .shoe {box-shadow:0 2px #eee0bf,0 3px #745936,0 5px #efe9d4,0 9px 10px #0007}
 .deal-progress {width:160px;height:3px;background:#ffffff20;border-radius:4px;overflow:hidden}
 .deal-progress:after {content:"";display:block;width:100%;height:100%;background:#dfbf75;transform-origin:left}
-.flying-card {transform:translate3d(var(--deal-x),var(--deal-y),0) rotate(var(--deal-angle))}
+.flying-card {transform:translate3d(var(--deal-x),var(--deal-y),0) rotate(var(--deal-angle));will-change:transform, opacity;backface-visibility:hidden}
 @media (prefers-reduced-motion:no-preference) {
-  .flying-card {animation:deal-flight .33s cubic-bezier(.16,.76,.25,1) backwards}
+  .flying-card {animation:deal-flight .62s cubic-bezier(.22, 1, .36, 1) backwards}
   @keyframes deal-flight {from {transform:translate3d(0,0,0) rotate(-18deg);opacity:0} 12% {opacity:1}}
-  .deal-progress:after {animation:distribute 3.2s linear both}
+  .deal-progress:after {animation:distribute 4s linear both}
   @keyframes distribute {from {scale:0 1}}
   .hand-end-panel {animation:score-in .45s ease-out backwards}
   .hand-end-panel tbody tr {animation:score-in .35s ease-out backwards}

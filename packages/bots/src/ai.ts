@@ -2,8 +2,8 @@ import type { BotProfile, PlayingCard, SerializedGameAction } from '@ramino/shar
 import {
   cardPoints,
   cardSynergyScore,
+  checkDiscardAllowed,
   createDeck,
-  findBestHandPartition,
   findFreeMelds,
   findPossibleAttachments,
   findPossibleJokerSwaps,
@@ -169,11 +169,21 @@ export function chooseBotAction(
         !view.viewerHasOpened && findPossibleOpenings(withCard, contract, rules, 1).length > 0;
       const attWithIt =
         view.viewerHasOpened && findPossibleAttachments([candidate], tableMelds, rules).length > 0;
+      const recent = view.events.slice(-6);
+      const cyclingSameCard =
+        recent.length >= 4 &&
+        recent.some((ev) => ev.type === 'DISCARD' && ev.playerId === viewerId && ev.card?.id === candidate.id);
+      const cyclingJokers =
+        candidate.isJoker &&
+        recent.length >= 6 &&
+        recent.every((ev) => (ev.type === 'DISCARD' || ev.type === 'DRAW_DISCARD') && ev.card?.isJoker);
 
       const shouldClaim =
-        candidate.isJoker ||
-        opensWithIt ||
-        (view.viewerHasOpened && attWithIt);
+        !cyclingJokers &&
+        !cyclingSameCard &&
+        (candidate.isJoker ||
+          opensWithIt ||
+          (view.viewerHasOpened && attWithIt));
 
       if (shouldClaim && (!rules.discardPickupBeforeOpenMustOpen || view.viewerHasOpened || opensWithIt)) {
         return {
@@ -223,11 +233,16 @@ export function chooseBotAction(
       if (canPickup) {
         const attWithIt =
           view.viewerHasOpened && findPossibleAttachments([candidate], tableMelds, rules).length > 0;
-        // Break a run of turns where bots only trade jokers back and forth.
-        const recent = view.events.slice(-8);
-        const cyclingJokers = candidate.isJoker && view.stockCount > 0 && recent.length === 8 &&
-          recent.every(ev => (ev.type === 'DISCARD' || ev.type === 'DRAW_DISCARD') && ev.card?.isJoker);
-        if (!cyclingJokers && (candidate.isJoker || opensWithIt || attWithIt)) {
+        // Break a run of turns where bots only trade jokers or re-pick their own discard (even when stock is 0).
+        const recent = view.events.slice(-6);
+        const cyclingSameCard =
+          recent.length >= 4 &&
+          recent.some((ev) => ev.type === 'DISCARD' && ev.playerId === viewerId && ev.card?.id === candidate.id);
+        const cyclingJokers =
+          candidate.isJoker &&
+          recent.length >= 6 &&
+          recent.every((ev) => (ev.type === 'DISCARD' || ev.type === 'DRAW_DISCARD') && ev.card?.isJoker);
+        if (!cyclingJokers && !cyclingSameCard && (candidate.isJoker || opensWithIt || attWithIt)) {
           return { action: { type: 'DRAW_DISCARD', playerId: viewerId }, rng };
         }
       }
@@ -274,7 +289,7 @@ export function chooseBotAction(
           ...view.players.filter((p) => p.id !== viewerId).map((p) => p.handCount)
         );
         const canCloseInHandNow =
-          contract === 'HAND_CLOSE' && findBestHandPartition(hand, rules).deadwood.length <= 1;
+          contract === 'HAND_CLOSE' && openings.length > 0;
         const mustOpen =
           view.drewFromDiscardThisTurn ||
           contract === 'HAND_CLOSE' ||
@@ -344,12 +359,11 @@ export function chooseBotAction(
         };
       }
 
-      // Attach single cards to table melds (never waste a Joker unless closing; may hold high-synergy cards strategically)
+      // Attach single cards to table melds (never waste a Joker unless closing; natural attachable cards cannot be discarded)
       const atts = findPossibleAttachments(hand, tableMelds, rules);
       if (atts.length > 0) {
         const candidateAtts = atts.filter((a) => {
           if (a.card.isJoker) return hand.length <= 2;
-          if (canHoldStrategically && cardSynergyScore(a.card, hand, rules) > 12) return false;
           return true;
         });
         const pickAtt = candidateAtts[0];
@@ -372,9 +386,17 @@ export function chooseBotAction(
       return { action: { type: 'CLOSE_WITHOUT_DISCARD', playerId: viewerId }, rng };
     }
 
-    // Choose best card to discard (with Monte Carlo lookahead when deepThink is enabled)
+    // Choose best allowed card to discard (with Monte Carlo lookahead when deepThink is enabled)
+    const playerCtx = {
+      id: viewerId,
+      hand,
+      hasOpened: view.viewerHasOpened,
+      openedThisTurn: view.viewerOpenedThisTurn
+    };
+    const allowedDiscards = hand.filter((c) => checkDiscardAllowed(view, playerCtx, c.id).allowed);
+    const discardPool = allowedDiscards.length > 0 ? allowedDiscards : hand;
     const unseenPool = deepThink && !view.viewerHasOpened ? buildUnseenPool(view) : [];
-    const scored = hand.map((card) => {
+    const scored = discardPool.map((card) => {
       const syn = cardSynergyScore(card, hand, rules);
       const fit = view.viewerHasOpened ? 0 : contractFitScore(card, view) * 0.7;
       const danger = cardDangerToOpponents(card, view, ctx) * ctx.profile.discardStrategy;

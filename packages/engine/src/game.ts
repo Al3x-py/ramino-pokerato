@@ -6,7 +6,7 @@ import type {
   SerializedGameAction,
   TableMeld
 } from '@ramino/shared';
-import { createDeck, handPoints } from './cards.js';
+import { createDeck, handPoints, HONOR_RANKS } from './cards.js';
 import {
   canReplaceJoker,
   validateAttach,
@@ -193,6 +193,101 @@ export interface ActionResult {
   ok: boolean;
   state: GameState;
   error?: string;
+}
+
+export interface DiscardCheckResult {
+  allowed: boolean;
+  reason?: 'ATTACHABLE_CARD' | 'OPENING_HONOR_GUARD' | 'STRAIGHT_FLUSH_PIVOT_GUARD';
+  messageIt?: string;
+}
+
+/**
+ * Checks whether discarding `cardId` is allowed under Italian Ramino discard restrictions:
+ * - Natural cards attachable to any table meld cannot be discarded (must be melded/held)
+ * - In PAIR / TWO_PAIR, honors (J/Q/K/A) cannot be discarded while any active player is unopened
+ * - In STRAIGHT_FLUSH_5, 5 and 10 cannot be discarded while any active player is unopened
+ * Always permits the final closing discard (`hand.length <= 1`) and includes a deadlock-safety
+ * fallback when every card in hand is restricted.
+ */
+export function checkDiscardAllowed(
+  ctx: {
+    contract: OpeningContract;
+    tableMelds: readonly TableMeld[];
+    players: ReadonlyArray<{ id: string; hasOpened: boolean; eliminated?: boolean }>;
+    rules: RulesConfig;
+  },
+  player: {
+    id: string;
+    hand: readonly PlayingCard[];
+    hasOpened: boolean;
+    openedThisTurn?: boolean;
+  },
+  cardId: string
+): DiscardCheckResult {
+  const targetCard = player.hand.find((c) => c.id === cardId);
+  if (!targetCard) {
+    return { allowed: false, messageIt: 'Card not in hand' };
+  }
+  if (player.hand.length <= 1) {
+    return { allowed: true };
+  }
+
+  const anyUnopened = ctx.players.some((p) => !p.eliminated && !p.hasOpened);
+
+  const getRestriction = (
+    card: PlayingCard
+  ): { reason: NonNullable<DiscardCheckResult['reason']>; messageIt: string } | null => {
+    if (!card.isJoker && ctx.tableMelds.some((m) => validateAttach(m, [card], ctx.rules) !== null)) {
+      return {
+        reason: 'ATTACHABLE_CARD',
+        messageIt:
+          player.hasOpened && !(player.openedThisTurn && ctx.rules.noExtraMeldsOnOpenTurn)
+            ? 'Non puoi scartare questa carta: devi appoggiarla sul tavolo!'
+            : 'Non puoi scartare una carta d’appoggio finché non apri!'
+      };
+    }
+
+    if (
+      (ctx.contract === 'PAIR' || ctx.contract === 'TWO_PAIR') &&
+      anyUnopened &&
+      !card.isJoker &&
+      card.rank !== null &&
+      HONOR_RANKS.has(card.rank)
+    ) {
+      return {
+        reason: 'OPENING_HONOR_GUARD',
+        messageIt: 'Finché tutti non hanno aperto, non puoi scartare figure o Assi.'
+      };
+    }
+
+    if (
+      ctx.contract === 'STRAIGHT_FLUSH_5' &&
+      anyUnopened &&
+      !card.isJoker &&
+      (card.rank === 5 || card.rank === 10)
+    ) {
+      return {
+        reason: 'STRAIGHT_FLUSH_PIVOT_GUARD',
+        messageIt: 'Nella Scala Colore non puoi scartare 5 o 10 finché tutti non hanno aperto.'
+      };
+    }
+
+    return null;
+  };
+
+  const restriction = getRestriction(targetCard);
+  if (!restriction) {
+    return { allowed: true };
+  }
+
+  const hasUnrestrictedAlternative = player.hand.some(
+    (other) => other.id !== targetCard.id && getRestriction(other) === null
+  );
+  if (!hasUnrestrictedAlternative) {
+    return { allowed: true };
+  }
+
+  return { allowed: false, ...restriction };
 }
 
 export function getCurrentContract(state: GameState): OpeningContract {
@@ -616,6 +711,19 @@ export interface ApplyActionOptions {
   mutate?: boolean;
 }
 
+// Timeouts and bot recovery must obey the same discard constraints as manual play.
+export function fallbackDiscard(state: GameState): SerializedGameAction | null {
+  if (state.phase !== 'PLAY') return null;
+  const player = state.players[state.currentTurnIndex]!;
+  const mustOpen = state.drewFromDiscardThisTurn && !player.hasOpened && state.rules.discardPickupBeforeOpenMustOpen;
+  if (mustOpen || (state.pendingJokers.length && state.rules.mustPlaySwappedJokerSameTurn)) {
+    return { type: 'RESET_TURN', playerId: player.id };
+  }
+  const ctx = { contract: getCurrentContract(state), tableMelds: state.tableMelds, players: state.players, rules: state.rules };
+  const card = player.hand.find(c => checkDiscardAllowed(ctx, player, c.id).allowed);
+  return card ? { type: 'DISCARD', playerId: player.id, cardId: card.id } : null;
+}
+
 export function applyAction(
   origState: GameState,
   action: SerializedGameAction,
@@ -1030,6 +1138,19 @@ export function applyAction(
 
       const cardIdx = currentPlayer.hand.findIndex((c) => c.id === action.cardId);
       if (cardIdx < 0) return fail(origState, 'Card not in hand');
+      const discardCheck = checkDiscardAllowed(
+        {
+          contract: getCurrentContract(state),
+          tableMelds: state.tableMelds,
+          players: state.players,
+          rules: state.rules
+        },
+        currentPlayer,
+        action.cardId
+      );
+      if (!discardCheck.allowed) {
+        return fail(origState, discardCheck.messageIt ?? 'Scarto non consentito');
+      }
       const [card] = currentPlayer.hand.splice(cardIdx, 1);
       state.discard.push(card!);
 

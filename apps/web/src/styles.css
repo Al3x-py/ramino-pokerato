@@ -1400,11 +1400,12 @@ html[data-theme='light'] .badge-emerald {
 /* Buy Banner */
 .buy-banner {
   position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: calc(215px + var(--sa-bottom));
+  left: auto;
+  right: max(0.5rem, var(--sa-right));
+  transform: none;
+  bottom: calc(126px + var(--sa-bottom));
   z-index: 45;
-  width: min(460px, calc(100% - 1rem));
+  width: min(320px, calc(100% - 1rem));
   padding: 0.65rem 0.85rem;
   border-radius: var(--radius-lg);
   background: linear-gradient(135deg, rgba(120, 53, 15, 0.96), rgba(30, 16, 4, 0.96));
@@ -1417,7 +1418,7 @@ html[data-theme='light'] .badge-emerald {
 
 @container appview (min-width: 768px) {
   .buy-banner {
-    bottom: calc(240px + var(--sa-bottom));
+    bottom: calc(126px + var(--sa-bottom));
   }
 }
 
@@ -2238,10 +2239,10 @@ html[data-theme='light'] .field select {
 
   /* Buy banner */
   .buy-banner {
-    bottom: calc(150px + var(--sa-bottom));
-    max-width: 420px;
-    padding: 0.4rem 0.6rem;
-    gap: 0.45rem;
+    width: min(275px, 46vw);
+    padding: 0.4rem 0.55rem;
+    gap: 0.42rem;
+    bottom: calc(88px + var(--sa-bottom));
   }
 
   .buy-banner .btn {
@@ -2553,7 +2554,10 @@ html[data-theme='light'] .field select {
   }
 
   .buy-banner {
-    bottom: calc(124px + var(--sa-bottom));
+    width: min(275px, 46vw);
+    padding: 0.4rem 0.55rem;
+    gap: 0.42rem;
+    bottom: calc(88px + var(--sa-bottom));
   }
 }
 
@@ -2561,10 +2565,6 @@ html[data-theme='light'] .field select {
   .seat-buys {
     display: none;
   }
-}
-
-.buy-banner {
-  bottom: calc(152px + var(--sa-bottom));
 }
 
 /* ==================== v1.3 DYNAMIC ZERO-SCROLL TABLE, MAGNIFICATION, PANORAMIC & SINGLE MATCH ==================== */

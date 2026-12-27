@@ -65,6 +65,11 @@ export const STARTING_CHIPS = 400;
 export const FREE_BONUS_CHIPS = 300;
 export const FREE_BONUS_COOLDOWN_MS = 4 * 60 * 60 * 1000;
 export const MAX_PLAYER_LEVEL = 100;
+export const ADMIN_SECRET_USERNAME = 'ADMIN';
+
+export function isAdminAccount(username?: string | null): boolean {
+  return Boolean(username && username.trim().toUpperCase() === ADMIN_SECRET_USERNAME);
+}
 
 export const CASINO_TABLES: readonly CasinoTableConfig[] = [
   {
