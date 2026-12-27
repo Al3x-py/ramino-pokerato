@@ -288,24 +288,14 @@ export function chooseBotAction(
           ctx.profile.jokerHoarding > 0.6;
 
         if (!holdForHandClose) {
-          // Prefer opening without jokers if jokerHoarding is high
-          const sortedOpenings = openings.slice().sort((a, b) => {
-            const aj = a.flat().filter((c) => c.isJoker).length;
-            const bj = b.flat().filter((c) => c.isJoker).length;
-            return aj - bj;
-          });
-          const best = sortedOpenings[0]!;
-          const usesJoker = best.flat().some((c) => c.isJoker);
-          if (!usesJoker || mustOpen || ctx.profile.jokerHoarding < 0.85 || view.stockCount < 22) {
-            return {
-              action: {
-                type: 'OPEN_HAND',
-                playerId: viewerId,
-                groups: best.map((g) => g.map((c) => c.id))
-              },
-              rng
-            };
-          }
+          return {
+            action: {
+              type: 'OPEN_HAND',
+              playerId: viewerId,
+              groups: openings[0]!.map((g) => g.map((c) => c.id))
+            },
+            rng
+          };
         }
       }
     } else if (!(rules.noExtraMeldsOnOpenTurn && view.viewerOpenedThisTurn)) {

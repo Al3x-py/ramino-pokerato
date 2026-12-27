@@ -604,3 +604,53 @@ test('casino chips economy: 4h free bonus, locked salons, entry fee, level win b
   await expect(page.getByTestId('wallet-chips').first()).toContainText(/1\.?650/);
   await expect(page.getByTestId('wallet-level').first()).toContainText('Lv. 2');
 });
+
+test('natural poker stays visible before retirement and a joker cannot open', async ({page}, info) => {
+  test.skip(info.project.name !== 'iphone-16-landscape');
+  const game = createGame({seed:'natural-poker', players:[{id:'opp', name:'Ada', isBot:true},{id:'human',name:'Tu'}]});
+  game.phase = 'PLAY';
+  game.handNumber = 6;
+  game.currentTurnIndex = 1;
+  const deck = createDeck();
+  const ids = ['d0-H-13','d0-D-13','d0-S-13','joker-0','d0-C-13','d0-D-4','d0-S-8'];
+  game.players[1]!.hand = ids.map(id => deck.find(c => c.id === id)!);
+  await page.addInitScript(saved => {
+    localStorage.setItem('ramino-pokerato-store-v1', JSON.stringify({
+      version:2, state:{ localGame:saved, handOrder:saved.players[1]!.hand.map(c => c.id), autoCoachEnabled:false, soundOn:false }
+    }));
+  },game);
+  await page.goto('/');
+  await page.getByRole('button',{name:/Riprendi Mano/}).click();
+  const pick = (id:string) => page.locator(`[data-card-id="${id}"]`).click({position:{x:8,y:25}});
+  const open = page.getByRole('button',{name:/Apri il gioco/});
+  for (const id of ids.slice(0,4)) await pick(id);
+  await open.click();
+  await expect(page.locator('.toast-float')).toContainText('senza jolly');
+  await pick('joker-0');
+  await pick('d0-C-13');
+  await open.click();
+  const preview = page.getByTestId('poker-preview');
+  await expect(preview).toBeVisible();
+  await expect(page.getByTestId('cleared-pokers-pill')).toHaveCount(0);
+  await page.screenshot({path:join(SHOTS_DIR,'iphone-poker.png')});
+  await expect(preview).toBeHidden();
+  await expect(page.getByTestId('cleared-pokers-pill')).toContainText('Poker ritirati: 1');
+});
+
+test('one continuous clock across bot draw and play', async ({page},info) => {
+  test.skip(info.project.name !== 'iphone-16-landscape');
+  const game = createGame({seed:'clock', players:[{id:'opp',name:'Ada',isBot:true},{id:'human',name:'Tu'}]});
+  game.phase = 'DRAW';
+  game.currentTurnIndex = 0;
+  await page.addInitScript(saved => localStorage.setItem('ramino-pokerato-store-v1', JSON.stringify({
+    version:2, state:{localGame:saved, gamePace:'REALISTIC', soundOn:false}
+  })),game);
+  await page.goto('/');
+  await page.getByRole('button',{name:/Riprendi Mano/}).click();
+  const clock = page.locator('.clock-avatar .turn-clock');
+  await expect(clock).toHaveCount(1);
+  const original = await clock.elementHandle();
+  await expect(clock.locator('text')).toHaveText('3',{timeout:4500});
+  expect(await original!.evaluate(el => el.isConnected)).toBe(true);
+  await expect(clock).toHaveCount(0,{timeout:4200});
+});

@@ -40,6 +40,47 @@ import { haptic, playTone } from '../audio';
 import { BotAvatar } from './BotAvatar';
 import { CardBack, CardView, type CardBackStyle } from './CardView';
 
+import './PokerSweep.css';
+
+// The engine retires each natural poker immediately. Only delay its visual counter.
+function PokerSweep({ melds, label }: { melds: TableMeld[]; label: string }) {
+  // A resumed hand already includes earlier pokers. Show only new ones, in order.
+  const [retired, setRetired] = useState(melds.length);
+  const count = Math.min(retired, melds.length);
+  const current = melds[count];
+  const pendingId = current?.id;
+  useEffect(() => {
+    if (retired > count) {
+      setRetired(count); // turn reset
+      return;
+    }
+    if (pendingId === undefined) return;
+    const timeout = window.setTimeout(() => setRetired(count + 1), 2000);
+    return () => window.clearTimeout(timeout);
+  }, [count, retired, pendingId]);
+
+  return <>
+    {count > 0 && (
+      <div className="cleared-pokers-pill" data-testid="cleared-pokers-pill"
+        title={melds.slice(0, count).map(m => `Poker ${RANK_LABELS[m.cards[0]!.asRank as Rank]}`).join(', ')}>
+        {label}: {count}
+      </div>
+    )}
+    {current && (
+      <div key={current.id} className="poker-sweep" role="status" data-testid="poker-preview">
+        <strong>Poker</strong>
+        <div>
+          {current.cards.map(({ card, asRank, asSuit }) => (
+            <span key={card.id} className={asSuit === 'H' || asSuit === 'D' ? 'red-suit' : ''}>
+              {RANK_LABELS[asRank as Rank]}{asSuit && SUIT_SYMBOLS[asSuit]}
+            </span>
+          ))}
+        </div>
+      </div>
+    )}
+  </>;
+}
+
 type SeatSlot = 'north' | 'west' | 'east';
 
 const SEAT_COLORS = {
@@ -206,7 +247,7 @@ function OpponentMiniDeck({
 }
 
 function TurnClock({ ms, start }: { ms: number; start?: number }) {
-  // Remount for each timed decision. No store updates on animation frames.
+  // Keep one clock mounted across all decisions of a bot turn. No store updates on animation frames.
   const [offset] = useState(() => start ? Math.max(0, Date.now() - start) : 0);
   const [seconds, setSeconds] = useState(Math.ceil((ms - offset) / 1000));
   useEffect(() => {
@@ -632,6 +673,9 @@ export function GameTable() {
     const cards = orderedHand.filter(c => ids.includes(c.id));
     if (cards.length !== ids.length) return;
     if (!view.viewerHasOpened) {
+      if (cards.some(card => card.isJoker)) {
+        return st.setToast(st.locale === 'en' ? 'Open without jokers. Deselect the joker.' : 'Per aprire servono carte senza jolly. Deseleziona il jolly.');
+      }
       const options = ids.length ? findPossibleOpenings(cards, view.contract, view.rules, 12) : possibleOpenings;
       const opening = options.find(groups => !ids.length || groups.flat().length === ids.length);
       if (!opening) return st.setToast(contractMeta.descIt);
@@ -793,7 +837,7 @@ export function GameTable() {
                 active={st.botActivity ? Boolean(act) : active && !canBuyNow}
                 cardBack={st.cardBack}
                 startedAt={act?.startedAt}
-                durationMs={act?.durationMs ?? view.rules.turnTimeoutSec * 1000}
+                durationMs={act?.durationMs ?? (opp.isBot ? undefined : view.rules.turnTimeoutSec * 1000)}
                 openedLabel={t.opened ?? 'APERTO'}
                 closedLabel={t.closed ?? 'NON APERTO'}
                 color={SEAT_COLORS[position]}
@@ -841,16 +885,12 @@ export function GameTable() {
               {moving.length >= 2 && inPlayStep && !lockedAfterOpen && (
                 <div className="drop-caption">{view.viewerHasOpened ? 'Cala' : 'Apri'} · {moving.length} carte</div>
               )}
-              {view.clearedPokersCount > 0 && (
-                <div
-                  className="cleared-pokers-pill"
-                  data-testid="cleared-pokers-pill"
-                  title={(view.clearedMelds ?? []).map((m) => `Poker ${RANK_LABELS[(m.cards[0]?.asRank ?? 2) as Rank]}`).join(', ')}
-                >
-                  {t.clearedPokersBadge ?? 'Poker ritirati'}: {view.clearedPokersCount}
-                </div>
-              )}
-              {view.tableMelds.length === 0 ? (
+              <PokerSweep
+                key={`${view.matchId}:${view.handNumber}`}
+                melds={view.clearedMelds ?? []}
+                label={t.clearedPokersBadge ?? 'Poker ritirati'}
+              />
+              {view.tableMelds.length === 0 ? !view.viewerHasOpened && (
                 <div className="melds-empty-hint">
                   <div className="contract-hint-pill">
                     {t.openingRequired} {isSingleMatch ? (t.singlePrefix ?? 'Singola') : `${t.hand} ${view.handNumber}`}:{' '}
@@ -944,7 +984,7 @@ export function GameTable() {
         </div>
 
         {/* Unmistakable Center-Screen "È IL TUO TURNO!" Announcement */}
-        {showTurnSplash && (
+        {showTurnSplash && mustDrawNow && (
           <div className="turn-splash-overlay" aria-live="assertive" role="alert">
             <div className="turn-splash-card">
               <div className="turn-splash-title">{t.yourTurn}</div>

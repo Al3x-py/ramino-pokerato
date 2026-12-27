@@ -57,6 +57,7 @@ interface Room {
   botTimer: ReturnType<typeof setTimeout> | null;
   turnTimer: ReturnType<typeof setTimeout> | null;
   turnDeadline: number | null;
+  botTurnKey?: string;
   buyDeadline: number | null;
   createdAt: number;
 }
@@ -228,6 +229,7 @@ export function createRaminoServer(serveWeb?: (req: IncomingMessage, res: Server
     clearRoomTimers(room);
     if (!room.game || room.status !== 'PLAYING') return;
     const game = room.game;
+    if (game.phase !== 'DRAW' && game.phase !== 'PLAY') room.botTurnKey = undefined;
 
     if (game.phase === 'MATCH_END') {
       room.status = 'FINISHED';
@@ -326,32 +328,24 @@ export function createRaminoServer(serveWeb?: (req: IncomingMessage, res: Server
     if (!seat) return;
 
     if (seat.isBot || !seat.connected) {
-      room.turnDeadline = null;
-      const isComplex =
-        current.hasOpened &&
-        !(current.openedThisTurn && game.rules.noExtraMeldsOnOpenTurn) &&
-        game.tableMelds.length >= 2;
-      const speedJitter = seat.botProfile ? Math.round((1 - seat.botProfile.speed) * 800) : 400;
-      const delay =
-        game.phase === 'DRAW'
-          ? (isComplex ? 4500 : 3400) + speedJitter
-          : current.openedThisTurn
-            ? 2000
-            : !current.hasOpened
-              ? 4200 + speedJitter
-              : isComplex
-                ? 8000 + speedJitter
-                : 4200 + speedJitter;
+      const turnKey = `${game.handNumber}:${seat.id}`;
+      if (room.botTurnKey !== turnKey || !room.turnDeadline) {
+        room.botTurnKey = turnKey;
+        room.turnDeadline = Date.now() + 6000;
+      }
+      const ctx: BotContext = seat.botCtx ?? {
+        profile: seat.botProfile ?? BOT_ROSTER[0]!,
+        rng: createRngState(`fallback-${Date.now()}`),
+        tilt: 0
+      };
+      const dec = chooseBotAction(getPlayerView(game, seat.id), ctx, { deepThink: true });
+      const remaining = Math.max(0, room.turnDeadline - Date.now());
+      const delay = dec.action.type === 'DISCARD' ? remaining :
+        Math.round(remaining * (game.phase === 'DRAW' ? 0.35 : 0.45));
       room.botTimer = setTimeout(() => {
         if (!room.game || room.game.phase === 'HAND_END' || room.game.phase === 'MATCH_END') return;
         const activeId = room.game.players[room.game.currentTurnIndex]!.id;
         if (activeId !== seat.id) return;
-        const ctx: BotContext = seat.botCtx ?? {
-          profile: seat.botProfile ?? BOT_ROSTER[0]!,
-          rng: createRngState(`fallback-${Date.now()}`),
-          tilt: 0
-        };
-        const dec = chooseBotAction(getPlayerView(room.game, seat.id), ctx, { deepThink: true });
         ctx.rng = dec.rng;
         const res = applyAction(room.game, dec.action);
         if (res.ok) {
@@ -371,6 +365,7 @@ export function createRaminoServer(serveWeb?: (req: IncomingMessage, res: Server
         broadcastGameView(room);
       }, delay);
     } else {
+      room.botTurnKey = undefined;
       const timeoutMs = game.rules.turnTimeoutSec * 1000;
       room.turnDeadline = Date.now() + timeoutMs;
       room.turnTimer = setTimeout(() => {

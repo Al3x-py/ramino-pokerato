@@ -537,12 +537,7 @@ export function RulesEditorView() {
           <input id="r-honor" type="checkbox" checked={draft.pairRequiresHonor} onChange={(e) => patch('pairRequiresHonor', e.target.checked)} />
         </div>
         <div className="toggle-row">
-          <label htmlFor="r-joker">Jolly consentiti nelle aperture (max 1)</label>
-          <input id="r-joker" type="checkbox" checked={draft.allowJokerInOpening} onChange={(e) => patch('allowJokerInOpening', e.target.checked)} />
-        </div>
-        <div className="toggle-row">
-          <label htmlFor="r-sfj">Jolly nella Scala Colore (Mano 7)</label>
-          <input id="r-sfj" type="checkbox" checked={draft.allowJokerInStraightFlush} onChange={(e) => patch('allowJokerInStraightFlush', e.target.checked)} />
+          <span>Apertura senza jolly in tutte le mani</span>
         </div>
         <div className="toggle-row">
           <label htmlFor="r-scala40">Mano 5 in variante Scala 40 (40 pt)</label>
@@ -613,11 +608,11 @@ export function RulesEditorView() {
           </select>
         </div>
         <div className="toggle-row">
-          <label htmlFor="p-pace">Ritmo dei bot (tempi realistici)</label>
+          <label htmlFor="p-pace">Turno dei bot in locale</label>
           <select id="p-pace" value={st.gamePace} onChange={(e) => st.setPref('gamePace', e.target.value as 'REALISTIC' | 'RELAXED' | 'FAST')}>
-            <option value="REALISTIC">Intelligente (7–10s apertura, 12–15s ragionato)</option>
-            <option value="RELAXED">Medio (5–9s)</option>
-            <option value="FAST">Rapido (2–4s)</option>
+            <option value="REALISTIC">Normale · 6 s</option>
+            <option value="RELAXED">Medio · 4 s</option>
+            <option value="FAST">Rapido · 2 s</option>
           </select>
         </div>
         <div className="toggle-row">
@@ -755,7 +750,7 @@ const TUTORIAL_STEPS = [
   },
   {
     title: '3. Jolly & Sostituzione',
-    body: 'I 4 Jolly valgono 25 punti se restano in mano. Puoi usarli nelle aperture (tranne Scala Colore di default). Chi ha già aperto può sostituire un Jolly sul tavolo con la carta reale, rigiocandolo nello stesso turno.'
+    body: 'I 4 Jolly valgono 25 punti se restano in mano. Ogni apertura richiede carte naturali. Puoi usare i jolly nelle giocate successive, se consentito dalla combinazione. Chi ha già aperto può sostituire un Jolly sul tavolo con la carta reale, rigiocandolo nello stesso turno.'
   },
   {
     title: '4. Punteggio & Chiusura in mano (2×)',

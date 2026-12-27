@@ -34,7 +34,7 @@ export const DEFAULT_RULES: RulesConfig = {
   straight5Length: 5,
   straight5Scala40Points: false,
   maxJokersPerMeld: 1,
-  allowJokerInOpening: true,
+  allowJokerInOpening: false,
   allowJokerInStraightFlush: false,
   discardPickupBeforeOpenMustOpen: false,
   noExtraMeldsOnOpenTurn: true,
@@ -86,7 +86,6 @@ export const RULES_PRESETS: RulesConfig[] = [
     pairRequiresHonor: false,
     twoPairRequiresOneHonor: false,
     straight5Length: 4,
-    allowJokerInStraightFlush: true,
     maxBuysPerHand: 4,
     closerBonus: -10
   }
@@ -103,6 +102,8 @@ export function normalizeRules(partial?: Partial<RulesConfig>): RulesConfig {
   };
   // Old saved presets allowed two identical cards from different decks.
   merged.pairsRequireDistinctSuits = true;
+  merged.allowJokerInOpening = false;
+  merged.allowJokerInStraightFlush = false;
   merged.totalHands = merged.handContracts.length;
   merged.maxPlayers = Math.min(4, Math.max(2, Math.floor(merged.maxPlayers)));
   merged.buyPenaltyCards = merged.buyPenaltyCards === 2 ? 2 : 1;

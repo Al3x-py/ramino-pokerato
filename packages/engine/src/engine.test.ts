@@ -47,6 +47,23 @@ it('requires different suits across decks for every opening pair', () => {
   expect(validateOpeningGroups('PAIR', [queens], rules)).not.toBeNull();
 });
 
+it('forbids jokers in all openings even with legacy rules, but allows them after opening', () => {
+  const legacy = { ...DEFAULT_RULES, allowJokerInOpening: true, allowJokerInStraightFlush: true };
+  expect(normalizeRules(legacy).allowJokerInOpening).toBe(false);
+  const tris = [c('ks', 13, 'S'), c('kh', 13, 'H'), j()];
+  const natural = [tris[0]!, tris[1]!, c('kd', 13, 'D')];
+  for (const contract of CANONICAL_8_CONTRACTS) {
+    expect(validateOpeningGroups(contract, [tris], legacy)).toBeNull();
+    for (const groups of findPossibleOpenings([...natural, j()], contract, legacy)) {
+      expect(groups.flat().some(card => card.isJoker)).toBe(false);
+    }
+  }
+  expect(findPossibleOpenings(tris, 'THREE_OF_A_KIND', legacy)).toHaveLength(0);
+  expect(findPossibleOpenings([...natural, j()], 'HAND_CLOSE', legacy)).toEqual([[natural]]);
+  expect(findPossibleOpenings([...natural, j(), j('second')], 'HAND_CLOSE', legacy)).toHaveLength(0);
+  expect(validateTableMeld(tris, legacy)).not.toBeNull();
+});
+
 describe('Cards & Deck', () => {
   it('creates exactly 108 unique cards (2 decks + 4 jokers)', () => {
     const deck = createDeck();
@@ -81,7 +98,7 @@ describe('All 8 Poker Opening Contracts', () => {
     expect(validateOpeningGroups('PAIR', [[c('5a', 5, 'S'), c('5b', 5, 'H')]], DEFAULT_RULES)).toBeNull();
     const relaxed = normalizeRules({ pairRequiresHonor: false });
     expect(validateOpeningGroups('PAIR', [[c('5a', 5, 'S'), c('5b', 5, 'H')]], relaxed)).not.toBeNull();
-    expect(validateOpeningGroups('PAIR', [[c('a1', 14, 'S'), j()]], DEFAULT_RULES)).not.toBeNull();
+    expect(validateOpeningGroups('PAIR', [[c('a1', 14, 'S'), j()]], DEFAULT_RULES)).toBeNull();
   });
 
   it('Hand 2: TWO_PAIR requires two distinct ranks with at least one honor pair', () => {
@@ -144,7 +161,7 @@ describe('All 8 Poker Opening Contracts', () => {
         [[c('7a', 7, 'S'), c('7b', 7, 'H'), j()]],
         DEFAULT_RULES
       )
-    ).not.toBeNull();
+    ).toBeNull();
   });
 
   it('Hand 4: FULL_HOUSE accepts [tris, pair] or [pair, tris]', () => {
@@ -205,7 +222,7 @@ describe('All 8 Poker Opening Contracts', () => {
     ).not.toBeNull();
   });
 
-  it('Hand 6: FOUR_OF_A_KIND requires 4 distinct suits (or 3 + joker)', () => {
+  it('Hand 6: FOUR_OF_A_KIND requires 4 distinct suits', () => {
     expect(
       validateOpeningGroups(
         'FOUR_OF_A_KIND',
@@ -219,7 +236,7 @@ describe('All 8 Poker Opening Contracts', () => {
         [[c('a1', 14, 'S'), c('a2', 14, 'H'), c('a3', 14, 'D'), j()]],
         DEFAULT_RULES
       )
-    ).not.toBeNull();
+    ).toBeNull();
   });
 
   it('Hand 7: STRAIGHT_FLUSH_5 requires same suit and forbids Joker by default', () => {
@@ -240,7 +257,7 @@ describe('All 8 Poker Opening Contracts', () => {
       )
     ).toBeNull();
 
-    // Allow joker if house rule enables it
+    // Reject joker in family games too
     const friendly = RULES_PRESETS.find((r) => r.id === 'famiglia-amichevole')!;
     expect(
       validateOpeningGroups(
@@ -248,7 +265,7 @@ describe('All 8 Poker Opening Contracts', () => {
         [[c('5h', 5, 'H'), c('6h', 6, 'H'), j(), c('8h', 8, 'H'), c('9h', 9, 'H')]],
         friendly
       )
-    ).not.toBeNull();
+    ).toBeNull();
   });
 
   it('finds possible openings and optimal partitions', () => {

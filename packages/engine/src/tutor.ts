@@ -291,7 +291,7 @@ export interface ProactiveCoachAlert {
 }
 
 const CONTRACT_ERROR_HINTS: Record<string, string> = {
-  PAIR: 'Mano 1: serve 1 coppia di figure (J, Q, K) o Assi di semi diversi (max 1 Jolly).',
+  PAIR: 'Mano 1: serve 1 coppia di figure (J, Q, K) o Assi di semi diversi (senza Jolly).',
   TWO_PAIR: 'Mano 2: servono 2 coppie di valori diversi, almeno una di figure (J, Q, K) o Assi.',
   THREE_OF_A_KIND: 'Mano 3: serve 1 tris (3 carte stesso valore, semi diversi).',
   FULL_HOUSE: 'Mano 4: serve 1 full (1 tris + 1 coppia di valori diversi).',
@@ -429,22 +429,22 @@ export function buildPreTurnCoachTip(view: PlayerGameView): {
       const honors = hand.filter((c) => !c.isJoker && c.rank !== null && c.rank >= 11);
       if (honors.length > 0) {
         return {
-          statusIt: `Per aprire con una Coppia ti basta un altro ${formatCard(honors[0]!)[0]} o un Jolly: tieni d’occhio gli scarti!`,
+          statusIt: `Per aprire con una Coppia ti basta un altro ${formatCard(honors[0]!)[0]} di un altro seme: tieni d’occhio gli scarti!`,
           cardIds: [honors[0]!.id],
           readyToOpen: false
         };
       }
       return {
         statusIt: 'Cerca una coppia di figure (J, Q, K) o Assi di semi diversi per aprire la Mano 1.',
-        cardIds: jokers.map((j) => j.id),
+        cardIds: [],
         readyToOpen: false
       };
     }
     return {
       statusIt: jokers.length > 0
-        ? `Hai ${jokers.length} Jolly in mano: usalo per completare l’apertura richiesta!`
+        ? `Puoi usare i Jolly solo dopo l’apertura.`
         : 'Osserva gli scarti: se esce una carta utile puoi premere COMPRO!',
-      cardIds: jokers.map((j) => j.id),
+      cardIds: [],
       readyToOpen: false
     };
   }

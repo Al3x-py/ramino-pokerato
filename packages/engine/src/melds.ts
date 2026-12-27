@@ -226,11 +226,11 @@ export function validateOpeningGroups(
   groups: readonly (readonly PlayingCard[])[],
   rules: RulesConfig
 ): ValidatedMeld[] | null {
-  const allowJ = rules.allowJokerInOpening;
+  const allowJ = false;
   const seenIds = new Set<string>();
   for (const g of groups) {
     for (const c of g) {
-      if (seenIds.has(c.id)) return null;
+      if (c.isJoker || seenIds.has(c.id)) return null;
       seenIds.add(c.id);
     }
   }
@@ -308,7 +308,7 @@ export function validateOpeningGroups(
         minLength: 5,
         maxLength: 5,
         requireSameSuit: true,
-        allowJoker: allowJ && rules.allowJokerInStraightFlush,
+        allowJoker: allowJ,
         kind: 'RUN'
       });
       return m ? [m] : null;
@@ -414,12 +414,11 @@ export function findPossibleOpenings(
 ): PlayingCard[][][] {
   const results: PlayingCard[][][] = [];
   const seenKeys = new Set<string>();
-  const allowJ = rules.allowJokerInOpening;
-  const jokers = hand.filter((c) => c.isJoker);
+  const natural = hand.filter((c) => !c.isJoker);
   const byRank = new Map<number, PlayingCard[]>();
 
-  for (const c of hand) {
-    if (c.isJoker || c.rank === null) continue;
+  for (const c of natural) {
+    if (c.rank === null) continue;
     const arr = byRank.get(c.rank) ?? [];
     arr.push(c);
     byRank.set(c.rank, arr);
@@ -436,7 +435,7 @@ export function findPossibleOpenings(
     results.push(groups);
   };
 
-  const getRankCombos = (size: number, requireHonor: boolean, distinctSuits: boolean, useJoker: boolean): PlayingCard[][] => {
+  const getRankCombos = (size: number, requireHonor: boolean, distinctSuits: boolean): PlayingCard[][] => {
     const out: PlayingCard[][] = [];
     for (const [rank, cards] of byRank.entries()) {
       if (requireHonor && !HONOR_RANKS.has(rank)) continue;
@@ -453,18 +452,16 @@ export function findPossibleOpenings(
       }
       if (pool.length >= size) {
         out.push(pool.slice(0, size));
-      } else if (useJoker && rules.maxJokersPerMeld >= 1 && jokers.length > 0 && pool.length === size - 1) {
-        out.push([...pool, jokers[0]!]);
       }
     }
     return out;
   };
 
-  const getSequenceCandidates = (len: number, sameSuit: boolean, useJoker: boolean): PlayingCard[][] => {
+  const getSequenceCandidates = (len: number, sameSuit: boolean): PlayingCard[][] => {
     const out: PlayingCard[][] = [];
     const suitPools: PlayingCard[][] = sameSuit
-      ? SUITS.map((s) => hand.filter((c) => !c.isJoker && c.suit === s))
-      : [hand.filter((c) => !c.isJoker)];
+      ? SUITS.map((s) => natural.filter((c) => c.suit === s))
+      : [natural];
 
     for (const pool of suitPools) {
       const rankMap = new Map<number, PlayingCard>();
@@ -488,8 +485,6 @@ export function findPossibleOpenings(
         }
         if (missing === 0) {
           out.push(chosen);
-        } else if (missing === 1 && useJoker && rules.maxJokersPerMeld >= 1 && jokers.length > 0) {
-          out.push([...chosen, jokers[0]!]);
         }
       }
     }
@@ -503,19 +498,13 @@ export function findPossibleOpenings(
 
   switch (contract) {
     case 'PAIR': {
-      // Prefer natural pairs before using a joker
-      for (const useJ of [false, allowJ]) {
-        for (const g of getRankCombos(2, rules.pairRequiresHonor, rules.pairsRequireDistinctSuits, useJ)) {
-          if (validateOpeningGroups(contract, [g], rules)) pushUnique([g]);
-        }
-        if (results.length > 0) break;
+      for (const g of getRankCombos(2, rules.pairRequiresHonor, rules.pairsRequireDistinctSuits)) {
+        if (validateOpeningGroups(contract, [g], rules)) pushUnique([g]);
       }
       break;
     }
     case 'TWO_PAIR': {
-      const pairs = getRankCombos(2, false, rules.pairsRequireDistinctSuits, allowJ);
-      // Sort natural pairs first
-      pairs.sort((a, b) => Number(a.some((c) => c.isJoker)) - Number(b.some((c) => c.isJoker)));
+      const pairs = getRankCombos(2, false, rules.pairsRequireDistinctSuits);
       for (let i = 0; i < pairs.length && results.length < limit; i++) {
         for (let j = i + 1; j < pairs.length && results.length < limit; j++) {
           const p1 = pairs[i]!;
@@ -527,19 +516,14 @@ export function findPossibleOpenings(
       break;
     }
     case 'THREE_OF_A_KIND': {
-      for (const useJ of [false, allowJ]) {
-        for (const g of getRankCombos(3, false, rules.setsRequireDistinctSuits, useJ)) {
-          if (validateOpeningGroups(contract, [g], rules)) pushUnique([g]);
-        }
-        if (results.length > 0) break;
+      for (const g of getRankCombos(3, false, rules.setsRequireDistinctSuits)) {
+        if (validateOpeningGroups(contract, [g], rules)) pushUnique([g]);
       }
       break;
     }
     case 'FULL_HOUSE': {
-      const trisList = getRankCombos(3, false, rules.setsRequireDistinctSuits, allowJ);
-      const pairList = getRankCombos(2, false, rules.pairsRequireDistinctSuits, allowJ);
-      trisList.sort((a, b) => Number(a.some((c) => c.isJoker)) - Number(b.some((c) => c.isJoker)));
-      pairList.sort((a, b) => Number(a.some((c) => c.isJoker)) - Number(b.some((c) => c.isJoker)));
+      const trisList = getRankCombos(3, false, rules.setsRequireDistinctSuits);
+      const pairList = getRankCombos(2, false, rules.pairsRequireDistinctSuits);
       for (const t of trisList) {
         for (const p of pairList) {
           if (!noOverlap(t, p)) continue;
@@ -552,7 +536,7 @@ export function findPossibleOpenings(
     }
     case 'STRAIGHT_5': {
       if (rules.straight5Scala40Points) {
-        const melds = findFreeMelds(hand, rules);
+        const melds = findFreeMelds(natural, rules);
         // Greedy combinations reaching >= 40 pts
         for (let i = 0; i < melds.length && results.length < limit; i++) {
           const group: PlayingCard[][] = [melds[i]!];
@@ -575,35 +559,30 @@ export function findPossibleOpenings(
           if (validateOpeningGroups(contract, [melds[i]!], rules)) pushUnique([melds[i]!]);
         }
       } else {
-        for (const useJ of [false, allowJ]) {
-          for (const g of getSequenceCandidates(rules.straight5Length, rules.straight5RequiresSameSuit, useJ)) {
-            if (validateOpeningGroups(contract, [g], rules)) pushUnique([g]);
-          }
-          if (results.length > 0) break;
+        for (const g of getSequenceCandidates(rules.straight5Length, rules.straight5RequiresSameSuit)) {
+          if (validateOpeningGroups(contract, [g], rules)) pushUnique([g]);
         }
       }
       break;
     }
     case 'FOUR_OF_A_KIND': {
-      for (const useJ of [false, allowJ]) {
-        for (const g of getRankCombos(4, false, rules.setsRequireDistinctSuits, useJ)) {
-          if (validateOpeningGroups(contract, [g], rules)) pushUnique([g]);
-        }
-        if (results.length > 0) break;
+      for (const g of getRankCombos(4, false, rules.setsRequireDistinctSuits)) {
+        if (validateOpeningGroups(contract, [g], rules)) pushUnique([g]);
       }
       break;
     }
     case 'STRAIGHT_FLUSH_5': {
-      const useJ = allowJ && rules.allowJokerInStraightFlush;
-      for (const g of getSequenceCandidates(5, true, useJ)) {
+      for (const g of getSequenceCandidates(5, true)) {
         if (validateOpeningGroups(contract, [g], rules)) pushUnique([g]);
       }
       break;
     }
     case 'HAND_CLOSE': {
-      const partition = findBestHandPartition(hand, rules);
+      const jokerCount = hand.length - natural.length;
+      if (jokerCount > 1) break;
+      const partition = findBestHandPartition(natural, rules);
       // Hand close requires all cards (or all except 1 discard) to be melded
-      if (partition.deadwood.length <= 1 && partition.melds.length > 0) {
+      if (partition.deadwood.length + jokerCount <= 1 && partition.melds.length > 0) {
         pushUnique(partition.melds);
       }
       break;

@@ -33,9 +33,6 @@ import {
   createSingleMatchRules,
   DEFAULT_RULES,
   drawSingleMatchContract,
-  findFreeMelds,
-  findPossibleAttachments,
-  findPossibleJokerSwaps,
   formatCard,
   getPlayerView,
   normalizeRules,
@@ -79,8 +76,8 @@ export type GamePace = 'REALISTIC' | 'RELAXED' | 'FAST';
 
 export interface BotActivity {
   playerId: string;
-  startedAt?: number;
-  durationMs?: number;
+  startedAt: number;
+  durationMs: number;
 }
 
 export interface TableActionNotice {
@@ -236,71 +233,8 @@ let actionNoticeTimer: ReturnType<typeof setTimeout> | null = null;
 let wsClient: WebSocket | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 let handIntroPending = false;
-let meldsPlayedInCurrentTurn = 0;
-let lastTrackedTurnKey = '';
-let justPassedPriorityForPlayerId: string | null = null;
-
-function paceMultiplier(pace: GamePace): number {
-  if (pace === 'RELAXED') return 0.62; // ~5-9s "Medio"
-  if (pace === 'FAST') return 0.25;    // ~2-4s "Rapido"
-  return 1.0;                          // 7-10s simple / 12-15s complex
-}
-
-type DelayStage =
-  | 'BUY_EVAL_QUICK'
-  | 'BUY_EVAL_SERIOUS'
-  | 'BUY_PRIORITY'
-  | 'DRAW_SIMPLE'
-  | 'DRAW_COMPLEX'
-  | 'PLAY_SIMPLE_DISCARD'
-  | 'PLAY_OPEN'
-  | 'PLAY_POST_OPEN_DISCARD'
-  | 'PLAY_COMPLEX_FIRST_MELD'
-  | 'PLAY_COMPLEX_EXTRA_MELD'
-  | 'PLAY_COMPLEX_DISCARD_AFTER_MELD'
-  | 'PLAY_COMPLEX_HOLD_DISCARD';
-
-function computeHumanBotDelayMs(
-  profile: BotProfile,
-  stage: DelayStage,
-  pace: GamePace
-): number {
-  // Simple turn (open & discard / draw & discard) = 7–10s total
-  // Complex turn (already opened, evaluating melds/attachments/swaps) = 12–15s total
-  const ranges: Record<DelayStage, [number, number]> = {
-    BUY_EVAL_QUICK: [1000, 1600],
-    BUY_EVAL_SERIOUS: [1900, 2700],
-    BUY_PRIORITY: [1100, 1700],
-    DRAW_SIMPLE: [3000, 4100],
-    DRAW_COMPLEX: [4200, 5200],
-    PLAY_SIMPLE_DISCARD: [4000, 5600],
-    PLAY_OPEN: [2400, 3200],
-    PLAY_POST_OPEN_DISCARD: [1700, 2400],
-    PLAY_COMPLEX_FIRST_MELD: [4200, 5200],
-    PLAY_COMPLEX_EXTRA_MELD: [1400, 2000],
-    PLAY_COMPLEX_DISCARD_AFTER_MELD: [3300, 4200],
-    PLAY_COMPLEX_HOLD_DISCARD: [7800, 9600]
-  };
-  const [min, max] = ranges[stage];
-  const speedWeight = 1 - profile.speed;
-  const base = min + (max - min) * (0.2 + speedWeight * 0.7);
-  const jitter = 0.9 + Math.random() * 0.2;
-  return Math.max(700, Math.round(base * jitter * paceMultiplier(pace)));
-}
-
-function isComplexBotTurn(game: GameState, player: GameState['players'][number]): boolean {
-  if (player.openedThisTurn && game.rules.noExtraMeldsOnOpenTurn) return false;
-  if (!player.hasOpened) {
-    const contract = game.rules.handContracts[Math.min(game.handNumber - 1, game.rules.handContracts.length - 1)];
-    if (contract === 'HAND_CLOSE' && player.hand.length <= 6) return true;
-    return false;
-  }
-  if (game.tableMelds.length >= 2) return true;
-  if (findPossibleAttachments(player.hand, game.tableMelds, game.rules).length > 0) return true;
-  if (findPossibleJokerSwaps(player.hand, game.tableMelds).length > 0) return true;
-  if (findFreeMelds(player.hand, game.rules, true).length > 0) return true;
-  return false;
-}
+// One budget for the entire draw → meld(s) → discard sequence.
+const botTurnMs: Record<GamePace, number> = { REALISTIC: 6000, RELAXED: 4000, FAST: 2000 };
 
 function summarizeActionForFeed(
   playerName: string,
@@ -734,7 +668,7 @@ export const useGameStore = create<AppState>()(
 
       quitToLobby: () => {
         clearTimers();
-        set({ screen: 'LOBBY', selectedIds: [], tutorHint: null });
+        set({ screen: 'LOBBY', selectedIds: [], tutorHint: null, botActivity: null });
       },
 
       setToast: (msg) => {
@@ -847,13 +781,6 @@ export const useGameStore = create<AppState>()(
         }
 
         const nextGame = res.state;
-        const clearedEvents = nextGame.events.filter(
-          (e) => e.type === 'POKER_CLEARED' && e.seq > game.eventSeq
-        );
-        if (clearedEvents.length > 0) {
-          const ranks = clearedEvents.map((e) => e.detail).filter(Boolean).join(', ');
-          st.setToast(`✨ Poker${ranks ? ` di ${ranks}` : ''} completato e ritirato dal tavolo!`);
-        }
         const human = nextGame.players.find((p) => p.id === 'human');
         const nextOrder = st.handOrder.filter((id) => human?.hand.some((c) => c.id === id));
         if (human) {
@@ -1059,7 +986,10 @@ export const useGameStore = create<AppState>()(
           wallet: nextWallet,
           lastMatchReward: nextMatchReward,
           lastTableAction: nextLastAction,
-          botActivity: null,
+          botActivity: nextGame.handNumber === prevHandNumber &&
+            (nextGame.phase === 'PLAY' || nextGame.phase === 'DRAW') &&
+            nextGame.players[nextGame.currentTurnIndex]?.id === st.botActivity?.playerId
+            ? st.botActivity : null,
           invalidAttempts: nextInvalidAttempts,
           unopenedTurns: nextUnopenedTurns,
           turnStartedAt: nextTurnStartedAt
@@ -1150,9 +1080,9 @@ export const useGameStore = create<AppState>()(
             const profile = p?.botProfileId ? getBotById(p.botProfileId) ?? BOT_ROSTER[0]! : BOT_ROSTER[0]!;
             const ctx = getOrCreateBotCtx(profile, g.seed);
             const dec = chooseBotAction(getPlayerView(g, pendingBotBuyer), { ...ctx, rng: { ...ctx.rng } }, { deepThink: true });
-            const evalStage: DelayStage = dec.action.type === 'REQUEST_BUY' ? 'BUY_EVAL_SERIOUS' : 'BUY_EVAL_QUICK';
-            const delay = computeHumanBotDelayMs(profile, evalStage, st.gamePace);
-            set({ botActivity: { playerId: pendingBotBuyer, startedAt: Date.now(), durationMs: delay } });
+            // A buy decision is not a new turn. Keep the clock for actual turns only.
+            const delay = st.gamePace === 'FAST' ? 200 : 450;
+            set({ botActivity: null });
 
             botStepTimer = setTimeout(() => {
               const cur = get().localGame;
@@ -1193,11 +1123,8 @@ export const useGameStore = create<AppState>()(
           // Bot is next to draw & all buyers answered -> pause naturally before deciding
           const nextP = g.players.find((x) => x.id === bw.nextTurnPlayerId);
           const nextProfile = nextP?.botProfileId ? getBotById(nextP.botProfileId) ?? BOT_ROSTER[0]! : BOT_ROSTER[0]!;
-          const delay = computeHumanBotDelayMs(nextProfile, 'BUY_PRIORITY', st.gamePace);
-          set({
-            buySecondsLeft: 0,
-            botActivity: nextP ? { playerId: nextP.id, startedAt: Date.now(), durationMs: delay } : null
-          });
+          const delay = st.gamePace === 'FAST' ? 250 : 550;
+          set({ buySecondsLeft: 0, botActivity: null });
           botStepTimer = setTimeout(() => {
             const cur = get().localGame;
             if (!cur || cur.phase !== 'BUY_WINDOW') return;
@@ -1206,9 +1133,6 @@ export const useGameStore = create<AppState>()(
               const ctx = getOrCreateBotCtx(nextProfile, cur.seed);
               const dec = chooseBotAction(getPlayerView(cur, curNext.id), ctx, { deepThink: true });
               ctx.rng = dec.rng;
-              if (dec.action.type === 'PASS_DISCARD_PRIORITY') {
-                justPassedPriorityForPlayerId = curNext.id;
-              }
               get().dispatchGameAction(dec.action);
             } else {
               get().dispatchGameAction({ type: 'RESOLVE_BUY_WINDOW' });
@@ -1219,14 +1143,8 @@ export const useGameStore = create<AppState>()(
 
         set({ buySecondsLeft: 0 });
         const current = g.players[g.currentTurnIndex]!;
-        const turnKey = `${g.handNumber}:${g.currentTurnIndex}`;
-        if (turnKey !== lastTrackedTurnKey || g.phase === 'DRAW') {
-          lastTrackedTurnKey = turnKey;
-          if (g.phase === 'DRAW') meldsPlayedInCurrentTurn = 0;
-        }
         if (!current.isBot) {
           handIntroPending = false;
-          justPassedPriorityForPlayerId = null;
           set({ botActivity: null });
           return;
         }
@@ -1235,7 +1153,7 @@ export const useGameStore = create<AppState>()(
         if (handIntroPending) {
           handIntroPending = false;
           const introMs = st.gamePace === 'FAST' ? 1000 : 3200;
-          set({ botActivity: { playerId: current.id, startedAt: Date.now(), durationMs: introMs } });
+          set({ botActivity: null });
           botStepTimer = setTimeout(() => {
             get().stepBotsIfNeeded();
           }, introMs);
@@ -1244,37 +1162,16 @@ export const useGameStore = create<AppState>()(
 
         const profile = current.botProfileId ? getBotById(current.botProfileId) ?? BOT_ROSTER[0]! : BOT_ROSTER[0]!;
         const ctx = getOrCreateBotCtx(profile, g.seed);
-        const complexTurn = isComplexBotTurn(g, current);
         const dec = chooseBotAction(getPlayerView(g, current.id), { ...ctx, rng: { ...ctx.rng } }, { deepThink: true });
 
-        let stage: DelayStage;
-        if (g.phase === 'DRAW') {
-          stage = complexTurn ? 'DRAW_COMPLEX' : 'DRAW_SIMPLE';
-        } else if (current.openedThisTurn) {
-          stage = 'PLAY_POST_OPEN_DISCARD';
-        } else if (dec.action.type === 'OPEN_HAND') {
-          stage = 'PLAY_OPEN';
-        } else if (dec.action.type === 'PLAY_MELD' || dec.action.type === 'ATTACH_CARDS' || dec.action.type === 'REPLACE_JOKER') {
-          stage = meldsPlayedInCurrentTurn === 0 ? 'PLAY_COMPLEX_FIRST_MELD' : 'PLAY_COMPLEX_EXTRA_MELD';
-        } else if (complexTurn) {
-          stage = meldsPlayedInCurrentTurn > 0 ? 'PLAY_COMPLEX_DISCARD_AFTER_MELD' : 'PLAY_COMPLEX_HOLD_DISCARD';
-        } else {
-          stage = 'PLAY_SIMPLE_DISCARD';
-        }
-
-        let delay = computeHumanBotDelayMs(profile, stage, st.gamePace);
-        if (g.phase === 'DRAW' && justPassedPriorityForPlayerId === current.id) {
-          justPassedPriorityForPlayerId = null;
-          delay = Math.max(Math.round(900 * paceMultiplier(st.gamePace)), delay - Math.round(1200 * paceMultiplier(st.gamePace)));
-        }
-
-        set({
-          botActivity: {
-            playerId: current.id,
-            startedAt: Date.now(),
-            durationMs: delay
-          }
-        });
+        const activity = st.botActivity?.playerId === current.id ? st.botActivity : {
+          playerId: current.id, startedAt: Date.now(), durationMs: botTurnMs[st.gamePace]
+        };
+        if (activity !== st.botActivity) set({ botActivity: activity });
+        const remaining = Math.max(0, activity.startedAt + activity.durationMs - Date.now());
+        // Reserve the end of the countdown for discarding, even with multiple melds.
+        const delay = dec.action.type === 'DISCARD' ? remaining :
+          Math.round(remaining * (g.phase === 'DRAW' ? 0.35 : 0.45));
 
         botStepTimer = setTimeout(() => {
           const cur = get().localGame;
@@ -1282,9 +1179,6 @@ export const useGameStore = create<AppState>()(
           const actP = cur.players[cur.currentTurnIndex]!;
           if (!actP.isBot || actP.id !== current.id) return;
           ctx.rng = dec.rng;
-          if (dec.action.type === 'PLAY_MELD' || dec.action.type === 'ATTACH_CARDS' || dec.action.type === 'REPLACE_JOKER') {
-            meldsPlayedInCurrentTurn += 1;
-          }
           const ok = get().dispatchGameAction(dec.action);
           if (!ok) {
             if (cur.phase === 'DRAW') {
@@ -1499,8 +1393,16 @@ export const useGameStore = create<AppState>()(
                     nextWallet = settlement.wallet;
                     nextMatchReward = settlement.reward;
                   }
+                  const botTurn = data.turnDeadline != null &&
+                    view.players.some(p => p.id === view.currentTurnPlayerId && p.isBot);
+                  const sameTurn = st.onlineView?.matchId === view.matchId &&
+                    st.online.turnDeadline === data.turnDeadline && st.botActivity?.playerId === view.currentTurnPlayerId;
                   return {
                     onlineView: view,
+                    botActivity: botTurn ? (sameTurn ? st.botActivity : {
+                      playerId: view.currentTurnPlayerId, startedAt: Date.now(),
+                      durationMs: Math.max(1, data.turnDeadline! - data.serverTime)
+                    }) : null,
                     wallet: nextWallet,
                     lastMatchReward: nextMatchReward,
                     handOrder: order,
