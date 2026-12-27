@@ -512,29 +512,23 @@ test('creates and joins a private room via live WebSocket server', async ({ page
   }
 });
 
-test('auto-rotates Web App directly into horizontal on portrait iPhone and iPad', async ({ browser }, info) => {
+test('iOS follows real orientation without horizontal lobby overflow', async ({ browser }, info) => {
   test.skip(info.project.name !== 'macbook-pro');
-  for (const vp of [
-    { name: 'iphone-portrait', width: 393, height: 852, expectW: 852, expectH: 393 },
-    { name: 'ipad-portrait', width: 820, height: 1180, expectW: 1180, expectH: 820 }
-  ]) {
-    const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, isMobile: true, hasTouch: true });
-    const page = await ctx.newPage();
-    await page.goto('/');
-    await expect(page.getByRole('heading', { name: /^Ramino Pokerato$/i })).toBeVisible();
-    const layout = await page.evaluate(() => {
+  const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: /^Ramino Pokerato$/i })).toBeVisible();
+  await page.addStyleTag({ content: '@media (orientation:landscape) {#root {--sa-left:44px;--sa-right:44px;--sa-bottom:21px}}' });
+  for (const [width, height] of [[393,852],[852,393],[667,375],[932,430],[820,1180],[1180,820],[393,852]]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => page.evaluate(() => {
       const root = document.getElementById('root')!;
-      return {
-        offsetW: root.offsetWidth,
-        offsetH: root.offsetHeight,
-        transform: getComputedStyle(root).transform
-      };
-    });
-    expect(layout.offsetW, `${vp.name} width`).toBe(vp.expectW);
-    expect(layout.offsetH, `${vp.name} height`).toBe(vp.expectH);
-    expect(layout.transform, `${vp.name} rotated`).not.toBe('none');
-    await ctx.close();
+      const overflow = [...document.querySelectorAll('html,body,.app-shell,.lobby-main')]
+        .filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className || el.tagName);
+      return [root.offsetWidth, root.offsetHeight, getComputedStyle(root).transform, overflow];
+    })).toEqual([width, height, 'none', []]);
   }
+  await ctx.close();
 });
 
 test('casino chips economy: 4h free bonus, locked salons, entry fee, level win bonus & level-up', async ({ page }, info) => {

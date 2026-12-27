@@ -266,11 +266,14 @@ html[data-theme='light'] .saloon-nav-btn {
 }
 
 .saloon-track {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overscroll-behavior-x: contain;
   display: flex;
   gap: 0.75rem;
   overflow-x: auto;
   overflow-y: hidden;
-  scroll-snap-type: x mandatory;
+  scroll-snap-type: x proximity;
   scroll-padding-inline: 2px;
   padding: 0.15rem 0.1rem 0.35rem;
   scrollbar-width: thin;

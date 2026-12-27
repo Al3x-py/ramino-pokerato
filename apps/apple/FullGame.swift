@@ -46,6 +46,7 @@ struct FullGame: PlatformGame {
         #if os(iOS)
         let view = LandscapeWebView(frame: .zero, configuration: config)
         view.scrollView.bounces = false
+        view.scrollView.isDirectionalLockEnabled = true
         view.scrollView.contentInsetAdjustmentBehavior = .never
         view.isOpaque = false
         view.backgroundColor = UIColor(red: 0.03, green: 0.11, blue: 0.08, alpha: 1)

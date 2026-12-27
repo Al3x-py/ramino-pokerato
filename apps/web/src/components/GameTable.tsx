@@ -1045,13 +1045,9 @@ export function GameTable() {
               const t = e.touches[0];
               if (!d || !t) return;
               if (!d.preview) {
-                const rawDx = t.clientX - d.x;
-                const rawDy = t.clientY - d.y;
-                if (Math.hypot(rawDx, rawDy) < 10) return;
-                const isAutoRotated = window.matchMedia('(orientation: portrait) and (pointer: coarse) and (max-width: 1024px)').matches;
-                // Map screen delta into #root's +90deg clockwise rotated coordinate frame
-                const dx = isAutoRotated ? rawDy : rawDx;
-                const dy = isAutoRotated ? -rawDx : rawDy;
+                const dx = t.clientX - d.x;
+                const dy = t.clientY - d.y;
+                if (Math.hypot(dx, dy) < 10) return;
                 const scroller = e.currentTarget.parentElement!;
                 if (d.scroll !== undefined || (scroller.scrollWidth > scroller.clientWidth + 1 && Math.abs(dx) > Math.abs(dy) * 1.4)) {
                   d.scroll ??= scroller.scrollLeft;
@@ -1063,8 +1059,7 @@ export function GameTable() {
                 d.preview = makePreview(d.id, e.currentTarget);
                 setDraggedCardId(d.id);
               }
-              d.preview.style.left = t.clientX + 'px';
-              d.preview.style.top = t.clientY + 'px';
+              d.preview.style.translate = `calc(${t.clientX}px - 50%) calc(${t.clientY}px - 95%)`;
               const under = document.elementFromPoint(t.clientX, t.clientY);
               const mid = under?.closest<HTMLElement>('[data-meld-id]')?.dataset.meldId ?? null;
               setHoveredMeldId((prev) => (prev === mid ? prev : mid));
@@ -1206,7 +1201,7 @@ export function GameTable() {
         </div>
       </footer>
 
-      {/* Scoreboard Dialog (rendered inside #root so it inherits auto-landscape rotation) */}
+      {/* Scoreboard Dialog */}
       {scoreOpen && (
         <div
           className="meld-inspect-backdrop"

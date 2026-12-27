@@ -72,7 +72,9 @@ export function CasinoSaloonSelector({
     const track = trackRef.current;
     if (!track) return;
     const firstCard = track.querySelector<HTMLElement>('.saloon-card');
-    const step = firstCard ? firstCard.offsetWidth + 12 : 240;
+    const nextCard = firstCard?.nextElementSibling;
+    if (!firstCard || !(nextCard instanceof HTMLElement)) return;
+    const step = nextCard.offsetLeft - firstCard.offsetLeft;
     track.scrollBy({
       left: direction * step,
       behavior: 'smooth',
