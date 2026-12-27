@@ -331,3 +331,45 @@
   - `npx playwright test --grep "ADMIN|discard pile|hand close|group, separate|landscape groups"`: **11/11** passati (primo run 10/11 + fix click bottone `Scegli Tavolo` nel test `ADMIN`, poi `ADMIN` passato in `6.1s` → **12/12 attivi passati**).
 - **Totale modifiche pronte per Codex rispetto a `16c507c`**: 36 file modificati (`+1025 / -135` righe).
 - **Stato finale**: `MODIFICHE LOCALI SALVATE — DEPLOY IN ATTESA`.
+
+
+---
+
+## 2026-12-27 — Poker ancorato in alto a sinistra, centratura tavolo, banner COMPRO compatto a 2 righe e animazioni fluide naturali
+
+- **Commit di base (`origin/main`)**: `7b654d6` (*Fix hand close and legal discards, refine card motion and add ADMIN play mode*).
+- **Richiesta**:
+  1. Sistemare il riquadro dei **Poker** chiusi: ancorarlo in alto a sinistra del tavolo (senza allungarlo né decentrare le altre carte), mostrare graficamente al massimo gli ultimi 2 mazzetti e mantenere sempre il contatore reale `×N`.
+  2. Migliorare la **centratura delle carte/combinazioni** nel tavolo ovale.
+  3. Ridisegnare il banner **COMPRO** (troppo grande e allungato su PC/telefono) in una scheda compatta, leggibile e affiancata a destra delle carte del giocatore.
+  4. **Fluidificare** tutte le animazioni (distribuzione, voli carte e arrivi carte/combinazioni), rendendole naturali e senza scatti o rimbalzi robotici.
+- **Modifiche effettuate**:
+  - **Poker in alto a sinistra & centratura tavolo**:
+    - `apps/web/src/components/GameTable.tsx`: `PokerStacksCluster` limita i mazzetti renderizzati agli ultimi 2 (`melds.slice(-2)`) mantenendo il contatore totale reale `×{melds.length}` (`data-testid="cleared-pokers-pill"`); azzerato `pokerReserveH` in `solveMeldGrid` così il cluster non sposta più verso il basso/lato le combinazioni.
+    - `apps/web/src/components/PokerSweep.css`: `.poker-stacks-cluster` ancorato in `position: absolute; top: 4px; left: 6px; z-index: 8;` con mini-mazzetti `24×34px` (`20×28px` su iPhone orizzontale) e transizione `poker-stack-in 220ms cubic-bezier(0.16, 1, 0.3, 1)`.
+    - `apps/web/src/styles.css`: ribilanciato il padding destro di `.oval-center` su desktop (`132px 268px 32px 316px` a `≥1200px` e `68px 188px 14px 218px` a `≥768px`) per centrare meglio le combinazioni nel feltro ovale.
+  - **Banner `COMPRO` compatto a 2 righe**:
+    - `apps/web/src/components/GameTable.tsx`: ristrutturato in `.buy-banner-top` (carta + titolo/meta/consiglio sintetico) e `.buy-banner-actions` (pulsanti `COMPRO!` e `Passo` affiancati).
+    - `apps/web/src/styles.css` & `apps/web/src/ios-native.css`: larghezza fissa compatta **`244px`** su desktop (`bottom: calc(122px + var(--sa-bottom))`) e **`214px`** su iPhone orizzontale (`bottom: calc(82px + var(--sa-bottom))`), testo sempre leggibile con ellissi controllata e zero allungamenti orizzontali.
+  - **Animazioni fluide e naturali**:
+    - `apps/web/src/App.tsx`: distribuzione portata a `2600ms` (stagger `80 + i * 1950 / (players * size)`).
+    - `apps/web/src/ios-native.css`: `.flying-card` a `.42s cubic-bezier(0.16, 1, 0.3, 1)`, `.deal-progress` a `2.6s`, `card-arrive` (`.22s` / `.2s`, `translate3d(0, -12px, 0)`) e `score-in` (`.22s`, `translate3d(0, 8px, 0)`).
+    - `apps/web/src/components/TableFlightLayer.tsx` & `.css`: voli carte fluidi stile feltro (`DRAW`/`DISCARD` `420–440ms`, `BUY` `460ms` + penalità `95ms`, `OPEN`/`MELD` `480ms` con stagger `55–75ms`, `ATTACH`/`JOKER_SWAP` `460ms`), rimosso il rimbalzo `scale(1.08)`.
+- **File modificati** (17 file, `+140 / -106` righe rispetto a `7b654d6`):
+  - `apps/web/src/App.tsx`
+  - `apps/web/src/components/GameTable.tsx`
+  - `apps/web/src/components/PokerSweep.css`
+  - `apps/web/src/components/TableFlightLayer.tsx`
+  - `apps/web/src/components/TableFlightLayer.css`
+  - `apps/web/src/ios-native.css`
+  - `apps/web/src/styles.css`
+  - Screenshot aggiornati in `docs/screenshots/`
+  - `HANDOFF_CODEX.md`
+- **Verifiche eseguite**:
+  - `npm run lint`: **OK** (0 errori, 0 warning).
+  - `npm run build` (5 workspace + PWA `dist/sw.js`): **OK**.
+  - `npm run typecheck`: **OK**.
+  - `npm test` (Vitest + coverage): **47/47 passati** (`93.2%` statement coverage motore).
+  - `npx playwright test --grep "full Ramino Pokerato flow|natural poker|cleared Pokers|dynamic zero-scroll|ADMIN"`: **7/7 attivi passati** (inclusi 6 viewport `852×393`, `932×430`, `667×375`, `393×852`, `1180×820`, `1440×900` con tavolo affollato e zero overflow/clipping/overlap).
+  - Verifica visiva effettuata su `docs/screenshots/iphone-poker.png` (Poker compatto `×1` ancorato in alto a sinistra, zero decentramento) e `docs/screenshots/mac-table.png` (tavolo e prompt centrati).
+- **Stato finale**: `MODIFICHE LOCALI SALVATE — DEPLOY IN ATTESA`.

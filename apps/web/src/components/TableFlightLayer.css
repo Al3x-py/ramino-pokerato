@@ -18,7 +18,7 @@
   will-change: transform, opacity;
   backface-visibility: hidden;
   filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.45));
-  animation: card-flight-arc var(--flight-ms, 680ms) cubic-bezier(0.22, 1, 0.36, 1) var(--flight-delay, 0ms) both;
+  animation: card-flight-arc var(--flight-ms, 440ms) cubic-bezier(0.16, 1, 0.3, 1) var(--flight-delay, 0ms) both;
 }
 
 .flight-card .playing-card.small {
@@ -29,8 +29,8 @@
 
 @keyframes card-flight-arc {
   0% {
-    opacity: 0.2;
-    transform: translate3d(var(--from-x), var(--from-y), 0) rotate(var(--from-rot, -6deg)) scale(0.76);
+    opacity: 0;
+    transform: translate3d(var(--from-x), var(--from-y), 0) rotate(var(--from-rot, -4deg)) scale(0.92);
   }
   12% {
     opacity: 1;
@@ -39,18 +39,18 @@
     opacity: 1;
     transform: translate3d(
         calc((var(--from-x) + var(--to-x)) / 2),
-        calc((var(--from-y) + var(--to-y)) / 2 - 20px),
+        calc((var(--from-y) + var(--to-y)) / 2 - 10px),
         0
       )
       rotate(calc((var(--from-rot, 0deg) + var(--to-rot, 0deg)) / 2))
-      scale(1.06);
+      scale(1);
   }
   88% {
     opacity: 1;
   }
   100% {
     opacity: 0;
-    transform: translate3d(var(--to-x), var(--to-y), 0) rotate(var(--to-rot, 0deg)) scale(0.86);
+    transform: translate3d(var(--to-x), var(--to-y), 0) rotate(var(--to-rot, 0deg)) scale(0.96);
   }
 }
 

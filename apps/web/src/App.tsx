@@ -39,7 +39,7 @@ function Distribution({ players, size }: { players: number; size: number }) {
           '--deal-x': `${x! * 35 + (x ? 0 : n * 1.65)}cqw`,
           '--deal-y': `${y! * 34 + (x ? n * 2.4 : 0)}cqh`,
           '--deal-angle': `${x! * 90 + n * 2}deg`,
-          animationDelay: `${120 + i * 3300 / (players * size)}ms`
+          animationDelay: `${80 + i * 1950 / (players * size)}ms`
         } as CSSProperties} />;
       })}
     </div>
@@ -93,7 +93,7 @@ export function App() {
 
   useEffect(() => {
     if (!st.pendingMatch) return;
-    const id = window.setTimeout(st.dealMatch, 4000);
+    const id = window.setTimeout(st.dealMatch, 2600);
     return () => window.clearTimeout(id);
   }, [st.pendingMatch, st.dealMatch]);
 

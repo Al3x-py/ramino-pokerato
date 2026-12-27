@@ -153,7 +153,7 @@ export function TableFlightLayer({
               fromRot: -6,
               toRot: 0,
               delayMs: 0,
-              durationMs: 680,
+              durationMs: 440,
             });
             break;
           }
@@ -172,7 +172,7 @@ export function TableFlightLayer({
               fromRot: -5,
               toRot: 0,
               delayMs: 0,
-              durationMs: 680,
+              durationMs: 440,
             });
             break;
           }
@@ -192,7 +192,7 @@ export function TableFlightLayer({
               fromRot: -5,
               toRot: 0,
               delayMs: 0,
-              durationMs: 700,
+              durationMs: 460,
             });
             const parsed = parseInt((ev.detail ?? '').replace(/\D/g, ''), 10);
             const penaltyCount = Math.min(3, Math.max(1, Number.isFinite(parsed) && parsed > 0 ? parsed : 1));
@@ -207,8 +207,8 @@ export function TableFlightLayer({
                 toY: to.y,
                 fromRot: -8,
                 toRot: (i - (penaltyCount - 1) / 2) * 3,
-                delayMs: 160 * (i + 1),
-                durationMs: 640,
+                delayMs: 95 * (i + 1),
+                durationMs: 420,
               });
             }
             break;
@@ -228,7 +228,7 @@ export function TableFlightLayer({
               fromRot: -4,
               toRot: 5,
               delayMs: 0,
-              durationMs: 660,
+              durationMs: 420,
             });
             break;
           }
@@ -251,8 +251,8 @@ export function TableFlightLayer({
                 toY: to.y,
                 fromRot: -4,
                 toRot: (i - (cards.length - 1) / 2) * 3.5,
-                delayMs: i * (cards.length > 6 ? 105 : 145),
-                durationMs: 740,
+                delayMs: i * (cards.length > 6 ? 55 : 75),
+                durationMs: 480,
               });
             });
             break;
@@ -275,8 +275,8 @@ export function TableFlightLayer({
                 toY: to.y,
                 fromRot: -4,
                 toRot: 0,
-                delayMs: i * 145,
-                durationMs: 720,
+                delayMs: i * 75,
+                durationMs: 460,
               });
             });
             break;
@@ -297,7 +297,7 @@ export function TableFlightLayer({
                 fromRot: -5,
                 toRot: 0,
                 delayMs: 0,
-                durationMs: 720,
+                durationMs: 460,
               });
             }
             if (ev.cards?.[1]) {
@@ -312,8 +312,8 @@ export function TableFlightLayer({
                 toY: player.y,
                 fromRot: 5,
                 toRot: 0,
-                delayMs: 180,
-                durationMs: 720,
+                delayMs: 110,
+                durationMs: 460,
               });
             }
             break;

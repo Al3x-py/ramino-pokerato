@@ -62,11 +62,12 @@ function PokerStacksCluster({
   onInspect: (meldId: string) => void;
 }) {
   if (melds.length === 0) return null;
+  const visibleMelds = melds.slice(-2);
   return (
     <div className="poker-stacks-cluster" data-testid="poker-stacks-cluster" aria-label={`${label}: ${melds.length}`}>
       <span className="poker-stacks-label" data-testid="cleared-pokers-pill" title="Poker chiusi">×{melds.length}</span>
       <div className="poker-stacks-row">
-        {melds.map((m) => {
+        {visibleMelds.map((m) => {
           const owner = players.find((p) => p.id === m.ownerId)?.name ?? '';
           const ownerColor = colorMap.get(m.ownerId) ?? '#fbbf24';
           const rankLbl = RANK_LABELS[(m.cards[0]?.asRank ?? 2) as Rank];
@@ -566,9 +567,7 @@ export function GameTable() {
 
   const meldLayout = useMemo(() => {
     if (!view) return { cardW: 54, cardH: 76, gap: 6, steps: [] as number[] };
-    const pokerReserveH = (view.clearedMelds?.length ?? 0) > 0
-      ? (showcaseBox.h < 230 ? 46 : 60)
-      : 0;
+    const pokerReserveH = 0;
     return solveMeldGrid(view.tableMelds, showcaseBox.w, Math.max(48, showcaseBox.h - pokerReserveH));
   }, [view, showcaseBox.w, showcaseBox.h]);
 
@@ -1068,36 +1067,28 @@ export function GameTable() {
       {/* Floating COMPRO! Banner with Direct Coach Verdict */}
       {canBuyNow && view.buyWindow && (
         <div className="buy-banner" role="alertdialog" aria-label="Finestra per comprare la carta">
-          <CardView card={view.buyWindow.card} small colorblind={st.colorblind} />
-          <div style={{ flex: 1, minInlineSize: 0 }}>
-            <div style={{ fontWeight: 800, color: '#fef3c7', fontSize: '0.92rem' }}>
-              COMPRO {formatCard(view.buyWindow.card)}!
-            </div>
-            <div style={{ fontSize: '0.7rem', color: '#fde68a' }}>
-              +{view.rules.buyPenaltyCards} carta penalità • {st.buySecondsLeft.toFixed(1)}s • {view.viewerBuysUsed}/{view.rules.maxBuysPerHand}
-            </div>
-            {buyAdvice && (
-              <div style={{ fontSize: '0.68rem', fontWeight: 800, marginTop: 2, color: buyAdvice.kind === 'BUY' ? '#4edea3' : '#e2e8f0' }}>
-                {buyAdvice.kind === 'BUY'
-                  ? `👍 CONSIGLIO: Compra! ${buyAdvice.reasonIt}`
-                  : '✋ CONSIGLIO: Lascia stare (non serve ora)'}
+          <div className="buy-banner-top">
+            <CardView card={view.buyWindow.card} small colorblind={st.colorblind} />
+            <div className="buy-banner-info">
+              <div className="buy-banner-title">COMPRO {formatCard(view.buyWindow.card)}</div>
+              <div className="buy-banner-meta">
+                +{view.rules.buyPenaltyCards} carta · {st.buySecondsLeft.toFixed(1)}s · {view.viewerBuysUsed}/{view.rules.maxBuysPerHand}
               </div>
-            )}
+              {buyAdvice && (
+                <div className={`buy-banner-advice ${buyAdvice.kind === 'BUY' ? 'is-buy' : ''}`}>
+                  {buyAdvice.kind === 'BUY' ? '👍 Compra!' : '✋ Lascia stare'}
+                </div>
+              )}
+            </div>
           </div>
-          <button
-            type="button"
-            className="btn btn-gold"
-            onClick={() => st.dispatchGameAction({ type: 'REQUEST_BUY', playerId: view.viewerId })}
-          >
-            COMPRO! <span className="kbd-hint">C</span>
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            onClick={() => st.dispatchGameAction({ type: 'PASS_BUY', playerId: view.viewerId })}
-          >
-            Passo
-          </button>
+          <div className="buy-banner-actions">
+            <button type="button" className="btn btn-gold" onClick={() => st.dispatchGameAction({ type: 'REQUEST_BUY', playerId: view.viewerId })}>
+              COMPRO! <span className="kbd-hint">C</span>
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={() => st.dispatchGameAction({ type: 'PASS_BUY', playerId: view.viewerId })}>
+              Passo
+            </button>
+          </div>
         </div>
       )}
 
